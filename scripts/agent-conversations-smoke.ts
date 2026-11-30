@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
-const [serverSource, uiSource] = await Promise.all([
+const [serverSource, protocolSource, conversationSource, bridgeSource] = await Promise.all([
   readFile(new URL('../toolkits/server.py', import.meta.url), 'utf8'),
-  readFile(new URL('../toolkits/ui.js', import.meta.url), 'utf8'),
+  readFile(new URL('../src/agent-ui/protocol.ts', import.meta.url), 'utf8'),
+  readFile(new URL('../src/agent-ui/conversation.ts', import.meta.url), 'utf8'),
+  readFile(new URL('../src/agent-ui/bridge.ts', import.meta.url), 'utf8'),
 ])
+const uiSource = [protocolSource, conversationSource, bridgeSource].join('\n')
 
 assert.match(
   serverSource,
@@ -29,22 +32,22 @@ assert.match(
 
 assert.match(
   uiSource,
-  /new URLSearchParams\(location\.search\)\.get\("c"\)/u,
+  /new URLSearchParams\(location\.search\)\.get\(['"]c['"]\)/u,
   'the Agent UI must read its conversation id from the page URL',
 )
-assert.match(
-  uiSource,
-  /fetch\(`history\?c=\$\{conversationId\}`/u,
+assert.equal(
+  [...conversationSource.matchAll(/request(?:<[^>]+>)?\(`history\?c=\$\{conversationId\}`/gu)].length,
+  2,
   'history reads and writes must be scoped to the current conversation',
 )
 assert.match(
   uiSource,
-  /type: "toolkits-conversations-changed"/u,
+  /type: ['"]toolkits-conversations-changed['"]/u,
   'the Agent UI must notify the host when a conversation gains content',
 )
 assert.match(
   uiSource,
-  /event\.data\?\.type !== "toolkits-conversations-request"/u,
+  /data\.type === ['"]toolkits-conversations-request['"] && bridge\.isHostEvent\(event\)/u,
   'the Agent UI must answer conversation list requests from the host',
 )
 

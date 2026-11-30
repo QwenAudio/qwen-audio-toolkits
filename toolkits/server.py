@@ -196,7 +196,7 @@ def make_server(ui, port=0, desktop=False):
             route = urlsplit(self.path)
             if route.path == f"/{token}/":
                 return self.reply(200, Path(__file__).with_name("ui.html").read_bytes(), "text/html; charset=utf-8")
-            assets = {"ui-streaming.js": "text/javascript; charset=utf-8", "ui-content.js": "text/javascript; charset=utf-8", "ui.css": "text/css; charset=utf-8", "ui.js": "text/javascript; charset=utf-8"}
+            assets = {"ui-streaming.js": "text/javascript; charset=utf-8", "ui-content.js": "text/javascript; charset=utf-8", "ui.css": "text/css; charset=utf-8", "ui.js": "text/javascript; charset=utf-8", "ui.LICENSE.txt": "text/plain; charset=utf-8"}
             for name, mime in assets.items():
                 if route.path == f"/{token}/{name}":
                     return self.reply(200, Path(__file__).with_name(name).read_bytes(), mime)

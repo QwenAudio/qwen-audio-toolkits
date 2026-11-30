@@ -1,17 +1,31 @@
 import { useEffect, useRef, useState } from 'react'
+import { Button, Card, Typography } from 'antd'
+import { t, useLocale } from '../i18n'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { attachAgentAudioBridge } from '../services/agentAudioBridge'
 import { agentInstallRegistry } from '../services/agentInstallState'
 import { LoaderCircle, Check } from 'lucide-react'
 import { openAgentUi } from '../services/harness'
 
-export function PythonAgentWorkspace({ id, title }: { id: string; title: string }) {
+type PythonAgentWorkspaceProps = {
+  id: string
+  title: string
+  theme?: 'light' | 'dark'
+  accent?: 'mint' | 'indigo' | 'amber' | 'rose'
+}
+
+export function PythonAgentWorkspace({ id, title, theme = 'light', accent = 'mint' }: PythonAgentWorkspaceProps) {
+  const locale = useLocale()
   const frameRef = useRef<HTMLIFrameElement>(null)
   const timerRef = useRef<number | undefined>(undefined)
   const [stages, setStages] = useState<{ message: string; elapsedMs: number }[]>([])
   const [elapsed, setElapsed] = useState(0)
   const [pageReady, setPageReady] = useState(false)
   const [session, setSession] = useState<{ url: string; title: string } | null>(null)
+  useEffect(() => {
+    if (!session || !pageReady) return
+    frameRef.current?.contentWindow?.postMessage({ type: 'toolkits-theme', theme, accent, locale }, new URL(session.url).origin)
+  }, [session, pageReady, theme, accent, locale])
   useEffect(() => {
     if (session && frameRef.current) {
       return attachAgentAudioBridge({ id: id, session, frame: frameRef.current })
@@ -43,18 +57,18 @@ export function PythonAgentWorkspace({ id, title }: { id: string; title: string 
     void start().catch(e => { clearInterval(timer); if (!canceled) setError(String(e)) })
     return () => { canceled = true; clearInterval(timer); unlisten?.() }
   }, [id, attempt])
-  return <section className="agent-browser" aria-label="本地 Agent">
+  return <section className="agent-browser" aria-label={t("本地 Agent")}>
     <div className="agent-browser-content">
-      <>{session && <iframe ref={frameRef} src={session.url} title={session.title} allow="microphone" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" referrerPolicy="no-referrer" onLoad={() => { frameRef.current?.contentWindow?.postMessage({ type: 'toolkits-host-ready' }, new URL(session.url).origin); clearInterval(timerRef.current); setPageReady(true) }} />}
-        {!pageReady && <div className="agent-browser-status" role="status"><div className="agent-startup-card">
-          <h3>{error ? 'Agent 未能启动' : `正在启动 ${title}`}</h3>
-          <p>{error ? '启动未完成，可查看停留的步骤后重试。' : `已等待 ${elapsed.toFixed(1)} 秒`}</p>
+      <>{session && <iframe ref={frameRef} src={session.url} title={session.title} allow="microphone" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" referrerPolicy="no-referrer" onLoad={() => { frameRef.current?.contentWindow?.postMessage({ type: 'toolkits-host-ready', theme, accent, locale }, new URL(session.url).origin); clearInterval(timerRef.current); setPageReady(true) }} />}
+        {!pageReady && <div className="agent-browser-status" role={error ? 'alert' : 'status'}><Card size="small" className="agent-startup-card">
+          <Typography.Title level={3}>{error ? t('Agent 未能启动') : t('正在启动 {0}', [title])}</Typography.Title>
+          <Typography.Paragraph type="secondary">{error ? t('未能连接本地 Agent。请查看下方错误与启动步骤后重试。') : t('已等待 {0} 秒', [elapsed.toFixed(1)])}</Typography.Paragraph>
           <ol>{stages.map((stage, index) => <li key={index}>
             {index === stages.length - 1 && !error ? <LoaderCircle size={15} className="model-spin" /> : <Check size={15} />}
-            <span>{stage.message}</span><time>{((stages[index + 1]?.elapsedMs ?? elapsed * 1000) - stage.elapsedMs > 0 ? ((stages[index + 1]?.elapsedMs ?? elapsed * 1000) - stage.elapsedMs) / 1000 : 0).toFixed(1)}s</time>
+            <span>{t(stage.message)}</span><time>{((stages[index + 1]?.elapsedMs ?? elapsed * 1000) - stage.elapsedMs > 0 ? ((stages[index + 1]?.elapsedMs ?? elapsed * 1000) - stage.elapsedMs) / 1000 : 0).toFixed(1)}s</time>
           </li>)}</ol>
-          {error && <><p className="agent-startup-error">{error}</p><button className="secondary-action" onClick={() => setAttempt(n => n + 1)}>重试</button></>}
-        </div></div>}</>
+          {error && <><Typography.Paragraph type="danger" className="agent-startup-error">{error}</Typography.Paragraph><Button onClick={() => setAttempt(n => n + 1)}>{t('重试')}</Button></>}
+        </Card></div>}</>
     </div>
   </section>
 }

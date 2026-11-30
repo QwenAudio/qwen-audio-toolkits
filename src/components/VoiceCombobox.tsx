@@ -1,6 +1,7 @@
-import { t, useLocale } from "../i18n"
-import { Check, ChevronDown, Plus, Trash2 } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { t, useLocale } from '../i18n'
+import { Button, Select } from 'antd'
+import { Plus, Trash2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import type { VoiceOption } from '../domain/voices'
 
 interface VoiceComboboxProps {
@@ -21,144 +22,127 @@ export function VoiceCombobox({
   onDelete,
 }: VoiceComboboxProps) {
   const locale = useLocale()
-
-  const listId = useId()
-  const rootRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
-  const normalizedQuery = value.trim().toLocaleLowerCase(locale)
-  const filteredOptions = useMemo(() => {
-    if (!normalizedQuery || options.some((option) => option.id === value)) {
-      return options
-    }
-    return options.filter((option) =>
+  const [query, setQuery] = useState('')
+  const groupedOptions = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase(locale)
+    const filteredOptions = options.filter((option) =>
       `${option.name} ${option.id} ${option.description}`
         .toLocaleLowerCase(locale)
         .includes(normalizedQuery),
     )
-  }, [locale, normalizedQuery, options, value])
-
-  useEffect(() => {
-    const close = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    const groups = [
+      { label: t('预置音色'), custom: false },
+      { label: t('自定义音色'), custom: true },
+    ].map(({ label, custom }) => ({
+      label,
+      options: filteredOptions
+        .filter((option) => Boolean(option.custom) === custom)
+        .map((option) => ({ value: option.id, label: option.name, voice: option })),
+    })).filter((group) => group.options.length > 0)
+    if (query.trim() && filteredOptions.length === 0) {
+      groups.push({
+        label: t('自定义音色'),
+        options: [{
+          value: query.trim(),
+          label: query.trim(),
+          voice: {
+            id: query.trim(),
+            name: query.trim(),
+            description: t('未找到预置音色，可直接使用当前自定义 ID'),
+          },
+        }],
+      })
     }
-    window.addEventListener('pointerdown', close)
-    return () => window.removeEventListener('pointerdown', close)
-  }, [])
-
-  const select = (option: VoiceOption) => {
-    onChange(option.id)
-    setOpen(false)
-    inputRef.current?.focus()
-  }
+    return groups
+  }, [locale, options, query])
 
   return (
-    <div
-      className="voice-combobox"
-      data-has-options={options.length > 0}
-      ref={rootRef}
-    >
-      <input
-        ref={inputRef}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-controls={listId}
-        aria-expanded={open}
-        value={value}
+    <div className="voice-combobox" data-has-options={options.length > 0}>
+      <Select
+        size="small"
+        aria-label={placeholder}
+        value={value || undefined}
         placeholder={placeholder}
-        spellCheck="false"
-        onFocus={() => setOpen(true)}
-        onChange={(event) => {
-          onChange(event.target.value)
-          setOpen(true)
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next)
+          if (!next) setQuery('')
         }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') setOpen(false)
-          if (event.key === 'Enter' && open && filteredOptions[0]) {
-            event.preventDefault()
-            select(filteredOptions[0])
+        showSearch={{
+          searchValue: query,
+          filterOption: false,
+          onSearch: setQuery,
+        }}
+        options={groupedOptions}
+        optionLabelProp="label"
+        onChange={(next: string) => {
+          onChange(next)
+          setQuery('')
+          setOpen(false)
+        }}
+        placement="topLeft"
+        popupMatchSelectWidth={390}
+        virtual={false}
+        classNames={{ popup: { root: 'voice-select-popup' } }}
+        notFoundContent={t('未找到预置音色，可直接使用当前自定义 ID')}
+        optionRender={(option) => {
+          const voiceOption = options.find((candidate) => candidate.id === option.value) ?? {
+            id: String(option.value),
+            name: String(option.value),
+            description: t('未找到预置音色，可直接使用当前自定义 ID'),
           }
-          if (event.key === 'ArrowDown') setOpen(true)
-        }}
-      />
-      {(options.length > 0 || onCreate) && (
-        <button
-          type="button"
-          aria-label={open ? t("收起音色列表") : t("展开音色列表")}
-          onClick={() => {
-            setOpen((current) => !current)
-            inputRef.current?.focus()
-          }}
-        >
-          <ChevronDown size={14} />
-        </button>
-      )}
-      {open && (options.length > 0 || onCreate) && (
-        <div className="voice-combobox-menu" id={listId} role="listbox">
-          {onCreate && (
-            <button
-              className="voice-combobox-create"
-              type="button"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                setOpen(false)
-                onCreate()
-              }}
-            >
-              <Plus size={14} />
+          return (
+            <div className="voice-select-option">
               <span>
-                <strong>{t("新建音色")}</strong>
-                <small>{t("声音复刻或声音设计")}</small>
+                <strong>{voiceOption.name}</strong>
+                <small>{voiceOption.description}</small>
               </span>
-            </button>
-          )}
-          {filteredOptions.length > 0 ? (
-            filteredOptions.map((option) => (
-              <div
-                className="voice-combobox-option"
-                key={option.id}
-                role="option"
-                tabIndex={0}
-                aria-selected={option.id === value}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => select(option)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
+              {!voiceOption.custom && <code>{voiceOption.id}</code>}
+              {voiceOption.custom && onDelete && (
+                <Button
+                  size="small"
+                  type="text"
+                  danger
+                  icon={<Trash2 size={14} />}
+                  title={t('删除音色')}
+                  aria-label={t('删除音色 {0}', [voiceOption.name])}
+                  onMouseDown={(event) => {
                     event.preventDefault()
-                    select(option)
-                  }
+                    event.stopPropagation()
+                  }}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onDelete(voiceOption)
+                  }}
+                />
+              )}
+            </div>
+          )
+        }}
+        popupRender={(menu) => (
+          <>
+            {onCreate && (
+              <Button
+                block
+                size="small"
+                type="text"
+                icon={<Plus size={14} />}
+                className="voice-select-create"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setOpen(false)
+                  setQuery('')
+                  onCreate()
                 }}
               >
-                <span>
-                  <strong>{option.name}</strong>
-                  <small>{option.description}</small>
-                </span>
-                {!option.custom && <code>{option.id}</code>}
-                <span className="voice-option-actions">
-                  {option.id === value && <Check size={14} />}
-                  {option.custom && onDelete && (
-                    <button
-                      className="voice-option-delete"
-                      type="button"
-                      title={t("删除音色")}
-                      aria-label={t("删除音色 {0}", [option.name])}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        onDelete(option)
-                      }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  )}
-                </span>
-              </div>
-            ))
-          ) : (
-            <p>{t("未找到预置音色，可直接使用当前自定义 ID")}</p>
-          )}
-        </div>
-      )}
+                {t('新建音色')} · {t('声音复刻或声音设计')}
+              </Button>
+            )}
+            {menu}
+          </>
+        )}
+      />
     </div>
   )
 }

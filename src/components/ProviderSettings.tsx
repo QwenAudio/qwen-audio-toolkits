@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react'
-import { Check, PackageCheck, RefreshCw, ShieldCheck, Sparkles, Wifi } from 'lucide-react'
+import { Alert, Badge, Button, Card, Form, Input, Tag } from 'antd'
+import { Check, PackageCheck, ShieldCheck, Wifi } from 'lucide-react'
+import { t, useLocale } from '../i18n'
 import { getBailianProviderSettings, getHarnessCatalog, isTauriRuntime, saveBailianProviderSettings } from '../services/harness'
 import type { BailianProviderSettings, HarnessCatalog } from '../types'
 
 interface ProviderSettingsProps {
   onCatalogChanged: (catalog: HarnessCatalog) => void
   onAction: (message: string) => void
+}
+
+interface ProviderFormValues {
+  apiKey?: string
 }
 
 const fallbackBailianSettings: BailianProviderSettings = {
@@ -16,117 +22,92 @@ const fallbackBailianSettings: BailianProviderSettings = {
   status: 'unconfigured',
 }
 
-export function ProviderSettings({
-  onCatalogChanged,
-  onAction,
-}: ProviderSettingsProps) {
-  const [settings, setSettings] = useState<BailianProviderSettings>(
-    fallbackBailianSettings,
-  )
-  const [apiKey, setApiKey] = useState('')
-  const [saving, setSaving] = useState(false)
+export function ProviderSettings({ onCatalogChanged, onAction }: ProviderSettingsProps) {
+  useLocale()
   const desktopRuntime = isTauriRuntime()
+  const [form] = Form.useForm<ProviderFormValues>()
+  const [settings, setSettings] = useState<BailianProviderSettings>(fallbackBailianSettings)
+  const [loadingSettings, setLoadingSettings] = useState(desktopRuntime)
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     if (!desktopRuntime) return
+    let disposed = false
+    // This endpoint returns configuration metadata, never the saved API Key.
     void getBailianProviderSettings()
-      .then(setSettings)
-      .catch((error) =>
-        onAction(
-          `无法读取百炼配置：${error instanceof Error ? error.message : String(error)}`,
-        ),
-      )
+      .then((next) => { if (!disposed) setSettings(next) })
+      .catch((error) => {
+        if (!disposed) onAction(t('无法读取百炼配置：{0}', [error instanceof Error ? error.message : String(error)]))
+      })
+      .finally(() => { if (!disposed) setLoadingSettings(false) })
+    return () => { disposed = true }
   }, [desktopRuntime, onAction])
 
-  const save = async () => {
-    if (!desktopRuntime || saving) return
-    if (!settings.apiKeyConfigured && !apiKey.trim()) {
-      onAction('请先填写百炼 API Key')
+  const save = async ({ apiKey }: ProviderFormValues) => {
+    if (!desktopRuntime || loadingSettings || saving) return
+    const nextKey = apiKey?.trim() ?? ''
+    if (!settings.apiKeyConfigured && !nextKey) {
+      onAction(t('请先填写百炼 API Key'))
       return
     }
     setSaving(true)
     try {
       const next = await saveBailianProviderSettings({
-        apiKey: apiKey.trim() || undefined,
+        // Empty input keeps the existing credential; never hydrate it into the form.
+        apiKey: nextKey || undefined,
       })
       setSettings(next)
-      setApiKey('')
+      form.resetFields()
       onCatalogChanged(await getHarnessCatalog())
-      onAction('百炼 API Key 已保存')
+      onAction(t('百炼 API Key 已保存'))
     } catch (error) {
-      onAction(
-        `保存失败：${error instanceof Error ? error.message : String(error)}`,
-      )
+      onAction(t('保存失败：{0}', [error instanceof Error ? error.message : String(error)]))
     } finally {
       setSaving(false)
     }
   }
 
-
   return (
-    <div className="api-provider-workspace">
-      <section className="api-provider-form">
-        <div className="api-provider-heading">
-          <span className="plugin-logo tone-violet">
-            <Sparkles size={20} />
-          </span>
-          <div>
-            <div className="api-provider-tags">
-              <span className="execution-mode-tag api">
-                <Wifi size={11} />
-                云端 API
-              </span>
-              <span className="adapter-installed-tag">
-                <PackageCheck size={11} />
-                适配器已安装
-              </span>
-            </div>
-            <h2>阿里云百炼</h2>
-            <p>连接后，即可在 Agent 中使用语音合成、识别和对话服务。</p>
+    <Card size="small" className="provider-settings-card" loading={loadingSettings}>
+      <div className="provider-settings-heading">
+        <div>
+          <div className="provider-settings-tags">
+            <Tag icon={<Wifi size={11} />}>{t('云端 API')}</Tag>
+            <Tag icon={<PackageCheck size={11} />}>{t('适配器已安装')}</Tag>
           </div>
-          <span
-            className={`provider-health ${settings.status === 'ready' ? 'ready' : ''}`}
-          >
-            <i />
-            {settings.status === 'ready' ? '已配置' : '未配置'}
-          </span>
+          <h2>{t('阿里云百炼')}</h2>
+          <p>{t('连接后，即可在 Agent 中使用语音合成、识别和对话服务。')}</p>
         </div>
-
-        <div className="provider-form-grid">
-          <label className="provider-key-field">
-            <span>API Key</span>
-            <input
-              type="password"
-              value={apiKey}
-              autoComplete="off"
-              placeholder={
-                settings.apiKeyConfigured
-                  ? 'API Key 已保存 · 留空保持不变'
-                  : '输入百炼 API Key'
-              }
-              onChange={(event) => setApiKey(event.target.value)}
-            />
-          </label>
+        <Badge status={settings.status === 'ready' ? 'success' : 'default'} text={t(settings.status === 'ready' ? '已配置' : '未配置')} />
+      </div>
+      {!desktopRuntime && <Alert className="provider-settings-notice" type="info" showIcon title={t('仅桌面版可保存服务账号')} />}
+      <Form
+        form={form}
+        layout="vertical"
+        initialValues={{ apiKey: '' }}
+        disabled={!desktopRuntime || saving || loadingSettings}
+        onFinish={(values) => { void save(values) }}
+      >
+        <Form.Item
+          label="API Key"
+          name="apiKey"
+          rules={[{
+            validator: (_, value: string | undefined) => settings.apiKeyConfigured || value?.trim()
+              ? Promise.resolve()
+              : Promise.reject(new Error(t('请先填写百炼 API Key'))),
+          }]}
+        >
+          <Input.Password
+            autoComplete="off"
+            visibilityToggle={false}
+            placeholder={t(settings.apiKeyConfigured ? 'API Key 已保存 · 留空保持不变' : '输入百炼 API Key')}
+          />
+        </Form.Item>
+        <div className="provider-settings-footer">
+          <span className="provider-storage-note"><ShieldCheck size={15} />{t('凭据仅保存在本机')}</span>
+          <Button type="primary" htmlType="submit" loading={saving} icon={<Check size={15} />}>{t(saving ? '保存中…' : '保存账号')}</Button>
         </div>
-
-        <div className="provider-save-row provider-save-row-simple">
-          <span className="provider-storage-note">
-            <ShieldCheck size={15} />
-            凭据仅保存在本机
-          </span>
-          <button
-            className="primary-action"
-            type="button"
-            disabled={saving}
-            onClick={() => void save()}
-          >
-            {saving ? <RefreshCw size={15} /> : <Check size={15} />}
-            {saving ? '保存中…' : '保存账号'}
-          </button>
-        </div>
-      </section>
-
-
-    </div>
+      </Form>
+    </Card>
   )
 }

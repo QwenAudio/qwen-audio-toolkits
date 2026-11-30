@@ -1,3 +1,4 @@
+import { t, getLocale } from '../i18n'
 import type { HarnessCapabilityId } from '../types'
 import { capabilityDefinition } from './capabilities'
 
@@ -149,4 +150,21 @@ export function modelTaxonomy(model: ModelTaxonomySource): ModelTaxonomy {
     inputModalities: normalizedInputs,
     outputModalities: normalizedOutputs,
   }
+}
+
+/** Localized display text; taxonomy IDs remain unchanged. */
+export function modelCategoryLabel(label: string): string {
+  const names: Record<string, string> = { Multimodal: '多模态', Vision: '视觉', Text: '文本', Audio: '音频', Agents: 'Agent 目录' }
+  return t(names[label] ?? label)
+}
+
+export function modelDirectionLabel(id: string): string {
+  const parts = id.split('-to-')
+  if (parts.length !== 2) return t(id)
+  if (getLocale() === 'en') return id
+  if (id === 'Audio-to-Text') return '语音转文字'
+  if (id === 'Text-to-Audio') return '文字转语音'
+  const names: Record<string, string> = { Audio: '音频', Text: '文字', Vision: '图像' }
+  const side = (part: string) => part.split('-').map(name => names[name] ?? name).join(' + ')
+  return `${side(parts[0])} → ${side(parts[1])}`
 }

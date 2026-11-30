@@ -283,6 +283,10 @@ fn launch_inner(
             include_str!("../../toolkits/ui-content.js"),
         ),
         ("ui.js", include_str!("../../toolkits/ui.js")),
+        (
+            "ui.LICENSE.txt",
+            include_str!("../../toolkits/ui.LICENSE.txt"),
+        ),
     ] {
         let path = package.join(name);
         if fs::read(&path).ok().as_deref() != Some(content.as_bytes()) {
@@ -357,6 +361,7 @@ fn launch_inner(
         "ui.html",
         "ui.css",
         "ui.js",
+        "ui.LICENSE.txt",
     ] {
         runtime_hash.update(fs::read(package.join(file)).map_err(|e| e.to_string())?);
     }

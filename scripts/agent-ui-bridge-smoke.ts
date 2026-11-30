@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import * as harness from '../src/services/harness.ts'
 import { createAgentInstallRegistry } from '../src/services/agentInstallState.ts'
 
-const sdkUi = await readFile(new URL('../toolkits/ui.js', import.meta.url), 'utf8')
+const sdkUi = await readFile(new URL('../src/agent-ui/bridge.ts', import.meta.url), 'utf8')
 assert.match(sdkUi, /toolkits-host-ready/)
 assert.doesNotMatch(sdkUi, /window\.parent\.postMessage\([^,]+,\s*["']\*["']\)/)
 const descriptor = { id: 'captions.agent', title: 'Captions' }

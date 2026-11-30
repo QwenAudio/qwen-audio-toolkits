@@ -51,7 +51,7 @@ inputs=[
 
 每组有一个 main；additional 可以省略，界面不留占位。附加输入默认呈现小胶囊，显示名称与当前值，点击编辑，Esc 或点击外部收起。多组共用发送按钮。回调按声明顺序接收每组一个参数，固定为 `{"main": value, "additional": [...]}`，缺省 additional 是空列表。
 
-主输入按组件类型呈现；音频主输入不会出现禁用的文本框。Text 附加输入、音色等参数在发送后保留，主文本输入成功发送后清空。Ctrl/Cmd+Enter 发送。
+主输入按组件类型呈现；音频主输入不会出现禁用的文本框。Text 附加输入、音色等参数在发送后保留，主文本输入成功发送后清空。Enter 发送，Shift+Enter 换行。
 
 ## 六个基础组件
 
@@ -76,27 +76,30 @@ SDK 绑定随机本机端口。`toolkits . --no-browser --port 9000` 可显式�
 
 旧版平铺 inputs 保留兼容，其回调仍接收平铺值；禁止与输入组混用。HTTP schema 包含 sdk_version 和 input_mode，分组模式的 run 请求保留相同结构。
 
-当前记录仅保存在页面中，不包含持久历史、LLM 自动记忆、流式输出、取消推理或 IDE。运行的 Python 具有当前用户权限。原 Toolkits 工作区组件与持久记录的完整复用尚未完成。
+对话记录按 Agent 和会话持久保存在 `~/.qwenaudio-toolkits/history/<agent_key>/`，不提供 LLM 自动记忆或 IDE。流式音频使用下文的 StreamingAudio 接口。运行的 Python 具有当前用户权限。
 
 ## 开发 SDK
 
 - `toolkits/__init__.py`：组件、分组声明与 Python 调用协议。
 - `toolkits/server.py`：本机 HTTP 与资产白名单。
-- `toolkits/ui.html`、`ui.css`、`ui.js`：共享界面结构、样式与交互。
+- `src/agent-ui/`：基于 React 和 Ant Design 的共享界面源码。
+- `toolkits/ui.html`、`ui.css`、`ui.js`、`ui.LICENSE.txt`：随 SDK 分发的本地界面资源与依赖许可。
 - `tests/`：类型校验、音频、分组、HTTP 和桌面嵌入测试。
 
 ```sh
+npm ci
+npm run build:agent-ui
 python -m unittest discover -s tests -v
 python -m build
 ```
 
-无需构建 JavaScript 即可运行；HTML/CSS/JS 随 wheel 和桌面应用一同打包。
+修改共享前端源码后需先构建资源；已打包的 SDK 在运行时不依赖 Node.js 或 CDN，HTML/CSS/JS 与依赖许可随 wheel 和桌面应用一同分发。
 
 Select 支持字符串列表，或 `{实际值: 显示名称}` 字典，例如 `tk.Select("音色", choices={"voice-id": "自然女声"})`。胶囊和菜单显示名称，回调接收实际值。空选项列表支持 placeholder 提示且禁止提交，不会创建虚假选项。
 
 `Audio("参考音频", transcript=True)` 在音频面板内增加配套文本，回调通过 `AudioValue.transcript` 读取。换音频或开始新录音时清空旧文本，默认不启用自动转写。
 
-多个纯音频主输入自动使用双列卡片（窄屏单列），每张卡片独立上传、录音和移除；含文本的任务沿用框外胶囊布局。样式统一维护在 ui.css，不需要 Agent 自定义 CSS。
+多个纯音频主输入自动使用双列卡片（窄屏单列），每张卡片独立上传、录音和移除；含文本的任务沿用框外胶囊布局。样式统一维护在 `src/agent-ui/style.css`，构建后生成随 SDK 分发的 `toolkits/ui.css`，不需要 Agent 自定义 CSS。
 
 ### 在 Toolkits 中安装
 
@@ -158,7 +161,7 @@ incompatible input configurations. Audio supports `upload`, `microphone`, and
 support depends on display-audio capture availability.
 
 The shared renderer is packaged with the pip SDK and native host. No Agent-specific
-frontend build is required. Streaming replies and arbitrary custom layout APIs
+frontend build is required. Arbitrary custom layout APIs
 are not part of this interface yet.
 
 ### 实时音频输入

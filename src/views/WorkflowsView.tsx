@@ -1,4 +1,6 @@
+import { t, useLocale } from '../i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Button, Checkbox, Form, Input, Select, Slider } from 'antd'
 import {
   addEdge,
   Background,
@@ -369,6 +371,7 @@ function iconForKind(
 }
 
 function VisualNode({ id, data, selected }: NodeProps<WorkflowNode>) {
+  useLocale()
   const Icon = iconForKind(data.kind, data.parameters)
   const structuralNode = data.kind === 'input' || data.kind === 'output'
   const showStatusIcon =
@@ -418,31 +421,32 @@ function VisualNode({ id, data, selected }: NodeProps<WorkflowNode>) {
           <small>{data.capability ?? 'audio.device'}</small>
           <strong>{data.label}</strong>
         </div>
-        <button
-          className="visual-node-delete"
-          type="button"
-          title="删除节点"
-          aria-label={`删除 ${data.label}`}
+        <Button
+          className="visual-node-delete nodrag nopan"
+          type="text"
+          size="small"
+          danger
+          icon={<Trash2 size={12} />}
+          title={t("删除节点")}
+          aria-label={t("删除 {0}", [data.label])}
           onClick={(event) => {
             event.stopPropagation()
             void deleteElements({ nodes: [{ id }] })
           }}
-        >
-          <Trash2 size={12} />
-        </button>
+        />
       </header>
       <footer>
         <span>
           {data.modelName ??
             (data.kind === 'input'
-              ? '文件 / 麦克风'
+              ? t("文件 / 麦克风")
               : data.parameters.outputMode === 'captions'
-                ? '悬浮字幕窗口'
+                ? t("悬浮字幕窗口")
                 : data.parameters.outputMode === 'result'
-                  ? '流程结果'
-                : '音频设备')}
+                  ? t("流程结果")
+                : t("音频设备"))}
         </span>
-        <b>{status}</b>
+        <b>{t(status)}</b>
       </footer>
       {data.outputType && (
         <Handle
@@ -497,6 +501,7 @@ function WorkflowEditor({
   onWorkflowsChanged,
   onAction,
 }: WorkflowsViewProps) {
+  useLocale()
   const availablePaletteItems = useMemo(
     () => [
       ...paletteItems.filter(
@@ -583,15 +588,15 @@ function WorkflowEditor({
   const saveWorkflow = () => {
     const name = workflowName.trim()
     if (!name) {
-      onAction('请先填写流程名称')
+      onAction(t("请先填写流程名称"))
       return
     }
     if (!nodes.some((node) => node.data.kind === 'input')) {
-      onAction('流程需要一个输入节点')
+      onAction(t("流程需要一个输入节点"))
       return
     }
     if (!nodes.some((node) => node.data.kind === 'output')) {
-      onAction('流程需要一个输出节点')
+      onAction(t("流程需要一个输出节点"))
       return
     }
     const validationError = validateStoredWorkflow({ nodes, edges })
@@ -611,7 +616,7 @@ function WorkflowEditor({
       edges,
     })
     onWorkflowsChanged(next, id)
-    onAction(editingWorkflow ? `${name} 已更新` : `${name} 已保存并添加到左栏`)
+    onAction(editingWorkflow ? t("{0} 已更新", [name]) : t("{0} 已保存并添加到左栏", [name]))
   }
 
   const resetTemplate = () => {
@@ -620,7 +625,7 @@ function WorkflowEditor({
     setEdges(next.edges)
     setSelectedNodeId(null)
     window.setTimeout(() => void fitView({ padding: 0.16 }), 0)
-    onAction('已恢复语音对话模板')
+    onAction(t("已恢复语音对话模板"))
   }
 
   const onConnect = useCallback(
@@ -630,7 +635,7 @@ function WorkflowEditor({
       if (!source || !target) return
       if (!compatible(source, target)) {
         onAction(
-          `无法连接：${source.data.outputType ?? '无输出'} 不能输入到 ${target.data.label}`,
+          t("无法连接：{0} 不能输入到 {1}", [source.data.outputType ?? t("无输出"), target.data.label]),
         )
         return
       }
@@ -644,7 +649,7 @@ function WorkflowEditor({
         return existingTarget?.data.kind === 'output'
       })
       if (createsCycle(connection.source, connection.target, remaining)) {
-        onAction('流程不能形成循环')
+        onAction(t("流程不能形成循环"))
         return
       }
       setEdges(
@@ -682,7 +687,7 @@ function WorkflowEditor({
         nodeFromPalette(item, id, nextPosition),
       ])
       setSelectedNodeId(id)
-      onAction(`${item.label} 已添加到画布`)
+      onAction(t("{0} 已添加到画布", [item.label]))
     },
     [nodes, onAction, setNodes],
   )
@@ -850,7 +855,7 @@ function WorkflowEditor({
         }
       }),
     )
-    onAction(`已替换为 ${item.label}`)
+    onAction(t("已替换为 {0}", [item.label]))
   }
 
   const renderInspector = () => {
@@ -858,8 +863,8 @@ function WorkflowEditor({
       return (
         <div className="visual-inspector-empty">
           <Settings2 size={19} />
-          <strong>选择一个节点</strong>
-          <p>查看节点状态并调整本次流程的运行参数。</p>
+          <strong>{t("选择一个节点")}</strong>
+          <p>{t("查看节点状态并调整本次流程的运行参数。")}</p>
         </div>
       )
     }
@@ -910,119 +915,137 @@ function WorkflowEditor({
         </div>
         {selectedNode.data.capability && (
           <div className="visual-node-runtime">
-            <span>执行模型</span>
-            <select
-              aria-label="执行模型"
+            <span>{t("执行模型")}</span>
+            <Select
+              aria-label={t("执行模型")}
               value={selectedModelOption?.id ?? ''}
-              onChange={(event) => {
+              onChange={(value) => {
                 const item = modelOptions.find(
-                  (candidate) => candidate.id === event.target.value,
+                  (candidate) => candidate.id === value,
                 )
                 if (item) replaceSelectedModel(item)
               }}
-            >
-              {!selectedModelOption && (
-                <option value="">
-                  {selectedNode.data.modelName ?? selectedNode.data.label}
-                </option>
-              )}
-              {modelOptions.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                  {item.streamingMode === 'streaming' ? ' · 流式' : ''}
-                </option>
-              ))}
-            </select>
+              options={[
+                ...(!selectedModelOption
+                  ? [
+                      {
+                        value: '',
+                        label:
+                          selectedNode.data.modelName ?? selectedNode.data.label,
+                      },
+                    ]
+                  : []),
+                ...modelOptions.map((item) => ({
+                  value: item.id,
+                  label: `${item.label}${item.streamingMode === 'streaming' ? t(" · 流式") : ''}`,
+                })),
+              ]}
+            />
             <small
               className="ready"
             >
               {(selectedNode.data.local ??
               !selectedNode.data.providerId?.startsWith('api.'))
-                ? '本地模型'
-                : '云端模型'}
+                ? t("本地模型")
+                : t("云端模型")}
             </small>
           </div>
         )}
         {selectedNode.data.kind === 'output' && (
-          <label className="visual-field">
-            <span>输出名称</span>
-            <input
-              type="text"
+          <Form.Item
+            className="visual-field"
+            label={t("输出名称")}
+            htmlFor="workflow-node-label"
+          >
+            <Input
+              id="workflow-node-label"
               maxLength={24}
               value={selectedNode.data.label}
               onChange={(event) =>
                 updateSelectedNodeLabel(event.target.value)
               }
             />
-          </label>
+          </Form.Item>
         )}
         {parameterSchema.map((parameter) => {
           const value =
             parameters[parameter.name] ?? parameter.default ?? ''
+          const fieldId = `workflow-parameter-${parameter.name}`
           if (parameter.type === 'boolean') {
             return (
-              <label className="visual-check-field" key={parameter.name}>
-                <input
-                  type="checkbox"
+              <Form.Item className="visual-field" key={parameter.name}>
+                <Checkbox
+                  id={fieldId}
+                  className="visual-check-field"
                   checked={Boolean(value)}
                   onChange={(event) =>
                     updateParameter(parameter.name, event.target.checked)
                   }
-                />
-                <span>{parameter.label}</span>
-              </label>
+                >
+                  {t(parameter.label)}
+                </Checkbox>
+              </Form.Item>
             )
           }
           if (parameter.type === 'enum') {
             return (
-              <label className="visual-field" key={parameter.name}>
-                <span>{parameter.label}</span>
-                <select
+              <Form.Item
+                className="visual-field"
+                key={parameter.name}
+                label={t(parameter.label)}
+                htmlFor={fieldId}
+              >
+                <Select
+                  id={fieldId}
                   value={String(value)}
-                  onChange={(event) =>
-                    updateParameter(parameter.name, event.target.value)
+                  onChange={(value) =>
+                    updateParameter(parameter.name, value)
                   }
-                >
-                  {parameter.options?.map((option) => (
-                    <option
-                      key={String(option.value)}
-                      value={String(option.value)}
-                    >
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  options={parameter.options?.map((option) => ({
+                    value: String(option.value),
+                    label: option.label,
+                  }))}
+                />
+              </Form.Item>
             )
           }
           if (parameter.type === 'number') {
             return (
-              <label className="visual-field" key={parameter.name}>
-                <span>
-                  {parameter.label}
-                  <b>{Number(value)}</b>
-                </span>
-                <input
-                  type="range"
+              <Form.Item
+                className="visual-field"
+                key={parameter.name}
+                label={
+                  <span className="visual-field-label">
+                    {t(parameter.label)}
+                    <b>{Number(value)}</b>
+                  </span>
+                }
+                htmlFor={fieldId}
+              >
+                <Slider
+                  id={fieldId}
+                  ariaLabelForHandle={t(parameter.label)}
                   min={parameter.min}
                   max={parameter.max}
                   step={parameter.step}
                   value={Number(value)}
-                  onChange={(event) =>
-                    updateParameter(
-                      parameter.name,
-                      Number(event.target.value),
-                    )
+                  onChange={(value) =>
+                    updateParameter(parameter.name, value)
                   }
                 />
-              </label>
+              </Form.Item>
             )
           }
           return (
-            <label className="visual-field" key={parameter.name}>
-              <span>{parameter.label}</span>
+            <Form.Item
+              className="visual-field"
+              key={parameter.name}
+              label={t(parameter.label)}
+              htmlFor={fieldId}
+            >
               {parameter.multiline ? (
-                <textarea
+                <Input.TextArea
+                  id={fieldId}
                   rows={parameter.name === 'systemPrompt' ? 5 : 3}
                   value={String(value)}
                   onChange={(event) =>
@@ -1030,38 +1053,36 @@ function WorkflowEditor({
                   }
                 />
               ) : (
-                <input
-                  type="text"
+                <Input
+                  id={fieldId}
                   value={String(value)}
                   onChange={(event) =>
                     updateParameter(parameter.name, event.target.value)
                   }
                 />
               )}
-            </label>
+            </Form.Item>
           )
         })}
         <div className="visual-node-contract">
           <span>
-            输入
-            <b>{selectedNode.data.inputTypes.join(' / ') || '无'}</b>
+            {t("输入")}<b>{selectedNode.data.inputTypes.join(' / ') || t("无")}</b>
           </span>
           <span>
-            输出
-            <b>{selectedNode.data.outputType ?? '无'}</b>
+            {t("输出")}<b>{selectedNode.data.outputType ?? t("无")}</b>
           </span>
         </div>
-        <button
-          className="secondary-action full-width visual-delete-action"
-          type="button"
+        <Button
+          className="visual-delete-action"
+          block
+          danger
+          icon={<Trash2 size={14} />}
           onClick={() => {
             void deleteElements({ nodes: [{ id: selectedNode.id }] })
             setSelectedNodeId(null)
           }}
         >
-          <Trash2 size={14} />
-          删除节点
-        </button>
+          {t("删除节点")}</Button>
       </>
     )
   }
@@ -1071,8 +1092,8 @@ function WorkflowEditor({
       <section className="visual-editor">
         <aside className="visual-palette">
           <header>
-            <strong>节点</strong>
-            <span>拖动或点击</span>
+            <strong>{t("节点")}</strong>
+            <span>{t("拖动或点击")}</span>
           </header>
           {(
             [
@@ -1084,7 +1105,7 @@ function WorkflowEditor({
             ] as const
           ).map((category) => (
             <div className="visual-palette-group" key={category}>
-              <span>{category}</span>
+              <span>{t(category)}</span>
               {availablePaletteItems
                 .filter((item) => item.category === category)
                 .map((item) => {
@@ -1095,7 +1116,7 @@ function WorkflowEditor({
                       role="button"
                       tabIndex={0}
                       key={item.id}
-                      title={`将 ${item.label} 添加到画布`}
+                      title={t("将 {0} 添加到画布", [item.label])}
                       onMouseDown={(event) => beginPaletteDrag(event, item)}
                       onClick={() => {
                         if (suppressPaletteClickRef.current) return
@@ -1115,8 +1136,8 @@ function WorkflowEditor({
                         </span>
                       )}
                       <span>
-                        <strong>{item.label}</strong>
-                        <small>{item.description}</small>
+                        <strong>{t(item.label)}</strong>
+                        <small>{t(item.description)}</small>
                       </span>
                     </div>
                   )
@@ -1154,32 +1175,32 @@ function WorkflowEditor({
             }}
             deleteKeyCode={['Backspace', 'Delete']}
           >
-            <Panel position="top-right" className="visual-canvas-actions">
-              <label className="workflow-save-name">
-                <input
+            <Panel position="top-right" className="visual-canvas-actions nodrag nopan">
+              <div className="workflow-save-name">
+                <Input
+                  size="small"
+                  aria-label={t("流程名称")}
                   value={workflowName}
                   maxLength={40}
-                  placeholder="流程名称"
+                  placeholder={t("流程名称")}
                   onChange={(event) => setWorkflowName(event.target.value)}
                 />
-              </label>
-              <button
-                className="primary-action"
-                type="button"
+              </div>
+              <Button
+                type="primary"
+                size="small"
+                icon={<Save size={13} />}
                 onClick={saveWorkflow}
               >
-                <Save size={13} />
-                {editingWorkflow ? '更新流程' : '保存流程'}
-              </button>
-              <button
-                className="secondary-action"
-                type="button"
-                title="恢复默认流程模板"
+                {editingWorkflow ? t("更新流程") : t("保存流程")}
+              </Button>
+              <Button
+                size="small"
+                icon={<RotateCcw size={13} />}
+                title={t("恢复默认流程模板")}
                 onClick={resetTemplate}
               >
-                <RotateCcw size={13} />
-                恢复模板
-              </button>
+                {t("恢复模板")}</Button>
             </Panel>
             <Background
               variant={BackgroundVariant.Dots}
@@ -1193,10 +1214,12 @@ function WorkflowEditor({
 
         <aside className="visual-inspector">
           <header>
-            <strong>节点设置</strong>
+            <strong>{t("节点设置")}</strong>
             <span>PARAMETERS</span>
           </header>
-          <div>{renderInspector()}</div>
+          <Form layout="vertical" component="div" className="visual-inspector-form">
+            {renderInspector()}
+          </Form>
         </aside>
       </section>
 
@@ -1213,6 +1236,7 @@ function WorkflowEditor({
 }
 
 export function WorkflowsView(props: WorkflowsViewProps) {
+  useLocale()
   return (
     <ReactFlowProvider>
       <WorkflowEditor {...props} />
