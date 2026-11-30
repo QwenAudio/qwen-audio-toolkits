@@ -14,6 +14,10 @@ All notable user-facing changes are documented here. The project follows
 
 ### Fixed
 
+- CI now uses the supported macOS 26 runner because GitHub rejects the macOS 14
+  runner configuration. Getting-started and Agent UI documentation now describe
+  current navigation and persistence, with an updated task-home screenshot.
+
 - Language switching now updates navigation, model search, Agent controls, media
   labels, and timestamps without resetting inputs or playback. Sidebar category
   labels are localized while model and taxonomy identifiers remain stable.

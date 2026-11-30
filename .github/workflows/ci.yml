@@ -26,7 +26,7 @@ jobs:
       - run: /tmp/toolkits-test/bin/pip install dist/*.whl
       - run: cd /tmp && /tmp/toolkits-test/bin/python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
   check:
-    runs-on: macos-14
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6

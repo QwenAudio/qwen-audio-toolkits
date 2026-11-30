@@ -54,7 +54,7 @@ SDK 随桌面应用内置。当前环境准备使用本机 uv（macOS 支持 PAT
 
 SDK 独立启动默认禁止 iframe 嵌入；由桌面启动时通过 --desktop 仅允许 Tauri 和本机开发来源。Agent UI 在独立的本机来源中展示，不获得 Tauri API 权限。关闭 Agent 界面、离开页面或退出应用时，Toolkits 回收启动的 Python 进程。启动与依赖错误记录在应用数据目录 `agent-environments/<id>/runtime.log`。
 
-当前不包含 IDE、在线代码编辑、任意远程仓库克隆、热重载、流式输出或 Python 代码沙箱。运行的 Agent 具有当前用户的 Python 进程权限。
+当前不包含 IDE、在线代码编辑、任意远程仓库克隆、热重载或 Python 代码沙箱。实时音频输入使用 `tk.StreamingAudio`；具体接口见 [Python SDK](python-sdk.md)。运行的 Agent 具有当前用户的 Python 进程权限。
 
 ## 输入组协议
 
@@ -84,4 +84,4 @@ ui = tk.Interface(
 
 HTTP schema 的 inputs 同样保留 main/additional 分组，input_mode 为 grouped；run 请求传入同结构的数据。为已有项目保留旧的组件列表写法，它的 input_mode 为 legacy，回调和请求仍接收原来的平铺参数；新项目使用输入组，禁止混用两种声明。
 
-当前 SDK 预览仍使用独立渲染器，对话仅保留在当前页面。输入协议重构不代表已经完成原 Toolkits 工作区组件、持久记录及结果详情的复用。
+桌面和独立预览使用同一套 React / Ant Design Agent 渲染器。对话按 Agent 和会话保存到 `~/.qwenaudio-toolkits/history/<agent_key>/`，刷新后可恢复；持久记录不等于 LLM 自动记忆。桌面向 Agent 界面同步主题和语言，切换时保留输入与播放状态。界面源码位于 `src/agent-ui/`，发布资源由 `npm run build:agent-ui` 生成并随 SDK 分发。
