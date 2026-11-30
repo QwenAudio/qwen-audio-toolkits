@@ -1,19 +1,48 @@
-/* Shared content protocol for input previews, conversation messages and details. */
+/* Media-only playback, waveform and spectrum adapters mounted by React. */
 (() => {
+  const bindings = new Set();
+  const elementBindings = new WeakMap();
+  let subscribed = false;
+  const i18n = () => globalThis.ToolkitsI18n || globalThis.window?.ToolkitsI18n;
+  function bind(element, property, source, values = []) {
+    let properties = elementBindings.get(element);
+    if (!/[\u3400-\u9fff]/.test(String(source))) {
+      properties?.delete(property);
+      if (property === 'textContent') element.textContent = String(source);
+      else element.setAttribute(property, String(source));
+      return;
+    }
+    if (!properties) {
+      properties = new Map();
+      elementBindings.set(element, properties);
+      bindings.add(new WeakRef(element));
+    }
+    properties.set(property, { source, values });
+    const text = i18n()?.t(String(source), values) ?? String(source);
+    if (property === 'textContent') element.textContent = text;
+    else element.setAttribute(property, text);
+    if (!subscribed && i18n()) {
+      subscribed = true;
+      i18n().subscribe(() => {
+        for (const reference of bindings) {
+          const element = reference.deref();
+          if (!element || element.isConnected === false) { bindings.delete(reference); continue; }
+          for (const [property, message] of elementBindings.get(element) || []) {
+            const text = i18n().t(String(message.source), message.values);
+            if (property === 'textContent') element.textContent = text;
+            else element.setAttribute(property, text);
+          }
+        }
+      });
+    }
+  }
+  const text = (element, source, values) => bind(element, 'textContent', source, values);
+  const label = (element, name, source, values) => bind(element, name, source, values);
   function node(tag, parent, text) {
     const element = document.createElement(tag);
-    if (text != null) element.textContent = String(text);
+    if (text != null) bind(element, 'textContent', text);
     parent.append(element);
     return element;
-  }
-  function content(component, value) {
-    return { kind: component.kind, label: component.label || '', value,
-      columns: component.columns || [], labels: component.labels || {} };
-  }
-  function message(role, components, values) {
-    if (!['user', 'assistant'].includes(role)) throw Error('Invalid message role');
-    if (components.length !== values.length) throw Error('Content count does not match components');
-    return { role, content: components.map((component, i) => content(component, values[i])) };
   }
   const waveformCache = new Map();
   function waveformPeaks(channels, bins = 160) {
@@ -83,11 +112,11 @@
     const status = node('small', panel, '正在计算频谱…');
     const canvas = node('canvas', panel); canvas.width = 320; canvas.height = 128; canvas.hidden = true;
     canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', '音频时频谱：横轴时间、纵轴频率，颜色越亮能量越强');
+    label(canvas, 'aria-label', '音频时频谱：横轴时间、纵轴频率，颜色越亮能量越强');
     let started = false;
     panel.addEventListener('toggle', async () => {
       if (!panel.open || started) return;
-      started = true; status.textContent = '正在计算频谱…';
+      started = true; text(status, '正在计算频谱…');
       let context;
       try {
         const bytes = await audioBytes(player.src);
@@ -112,9 +141,9 @@
           if (x % 24 === 0) await new Promise(resolve => setTimeout(resolve, 0));
         }
         g.putImageData(pixels, 0, 0); canvas.hidden = false;
-        status.textContent = `时间 0–${buffer.duration.toFixed(2)} 秒 · 频率 0–${(maximumHz / 1000).toFixed(1)} kHz（下→上）· 亮色表示较强能量`;
+        text(status, '时间 0–{0} 秒 · 频率 0–{1} kHz（下→上）· 亮色表示较强能量', [buffer.duration.toFixed(2), (maximumHz / 1000).toFixed(1)]);
       } catch {
-        status.textContent = '频谱生成失败，收起后可重试；不影响播放'; started = false;
+        text(status, '频谱生成失败，收起后可重试；不影响播放'); started = false;
       } finally { if (context) await context.close(); }
     });
     panel.open = true;
@@ -136,28 +165,28 @@
       const playIcon = '<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6 4.5a.7.7 0 0 1 1-.6l9 5.5a.7.7 0 0 1 0 1.2l-9 5.5a.7.7 0 0 1-1-.6z"/></svg>';
       const pauseIcon = '<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="3" height="12" rx="1"/><rect x="12" y="4" width="3" height="12" rx="1"/></svg>';
       toggle.innerHTML = playIcon;
-      toggle.setAttribute('aria-label', '播放音频');
+      label(toggle, 'aria-label', '播放音频');
       const elapsed = node('span', controls, '0:00'); elapsed.className = 'audio-time';
       const seek = node('input', controls); seek.type = 'range'; seek.min = '0'; seek.max = '1000'; seek.value = '0'; seek.step = '1'; seek.disabled = true;
-      seek.setAttribute('aria-label', '音频播放进度');
+      label(seek, 'aria-label', '音频播放进度');
       const duration = node('span', controls, '—'); duration.className = 'audio-time';
       const format = seconds => Number.isFinite(seconds) ? Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0') : '—';
       const update = () => {
         controls.hidden = !player.getAttribute('src');
-        elapsed.textContent = format(player.currentTime || 0);
-        duration.textContent = format(player.duration);
+        text(elapsed, format(player.currentTime || 0));
+        text(duration, format(player.duration));
         seek.disabled = !Number.isFinite(player.duration) || player.duration <= 0;
         seek.value = seek.disabled ? '0' : String(Math.round(player.currentTime / player.duration * 1000));
         toggle.innerHTML = player.paused ? playIcon : pauseIcon;
-        toggle.setAttribute('aria-label', player.paused ? '播放音频' : '暂停音频');
+        label(toggle, 'aria-label', player.paused ? '播放音频' : '暂停音频');
       };
       toggle.onclick = async () => {
         try { if (player.paused) await player.play(); else player.pause(); }
-        catch { duration.textContent = '播放失败'; toggle.setAttribute('aria-label', '重试播放'); }
+        catch { text(duration, '播放失败'); label(toggle, 'aria-label', '重试播放'); }
       };
       seek.addEventListener('input', () => { if (!seek.disabled) player.currentTime = Number(seek.value) / 1000 * player.duration; });
       ['loadstart', 'emptied', 'loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended'].forEach(event => player.addEventListener(event, update));
-      player.addEventListener('error', () => { duration.textContent = '无法播放'; });
+      player.addEventListener('error', () => { text(duration, '无法播放'); });
     }
     if (context === 'detail' && value && typeof AudioContext !== 'undefined') {
       if (context === 'detail') addSpectrogram(parent, player);
@@ -165,7 +194,7 @@
       const canvas = node('canvas', waveform); canvas.width = 640; canvas.height = 72;
       canvas.setAttribute('aria-hidden', 'true');
       const seek = node('input', waveform); seek.type = 'range'; seek.min = '0'; seek.max = '1000'; seek.step = '1'; seek.value = '0'; seek.disabled = true;
-      seek.setAttribute('aria-label', '波形播放进度');
+      label(seek, 'aria-label', '波形播放进度');
       const hint = node('small', parent, '正在生成波形…'); hint.className = 'waveform-status';
       let peaks;
       const draw = () => {
@@ -175,12 +204,12 @@
         context.clearRect(0, 0, 640, 72);
         peaks.forEach((peak, i) => {
           const height = Math.max(2, peak * 64);
-          context.fillStyle = i / peaks.length <= fraction ? '#4e8270' : '#c9d8d0';
+          context.fillStyle = i / peaks.length <= fraction ? getComputedStyle(canvas).color : getComputedStyle(hint).color;
           context.fillRect(i * 4, (72 - height) / 2, 2.5, height);
         });
         seek.value = String(Math.round(fraction * 1000));
         seek.disabled = !Number.isFinite(player.duration) || player.duration <= 0;
-        seek.setAttribute('aria-valuetext', `${player.currentTime.toFixed(1)} 秒`);
+        label(seek, 'aria-valuetext', '{0} 秒', [player.currentTime.toFixed(1)]);
       };
       player.addEventListener('timeupdate', draw);
       player.addEventListener('loadedmetadata', draw);
@@ -191,7 +220,7 @@
       void loadWaveform(player.src).then(values => {
         peaks = values; hint.hidden = true; draw();
       }).catch(() => {
-        waveform.hidden = true; hint.textContent = '波形暂不可用，仍可使用播放器';
+        waveform.hidden = true; text(hint, '波形暂不可用，仍可使用播放器');
       });
     }
     return player;
@@ -215,71 +244,6 @@
     }, {once: true});
     return player;
   }
-  const renderers = {
-    audio(parent, block, context) {
-      if (context === 'detail' && block.value?.name) node('small', parent, block.value.name);
-      audio(parent, block.value, context);
-    },
-    video(parent, block, context) {
-      if (block.value?.name) node('small', parent, block.value.name);
-      video(parent, block.value, context);
-    },
-    file(parent, block) {
-      const row = node('div', parent); row.className = 'file-content';
-      node('span', row, '文件');
-      node('strong', row, block.value?.name || '已附加文件');
-    },
-    text(parent, block) { node('pre', parent, block.value ?? ''); },
-    number(parent, block) { node('output', parent, block.value); },
-    select(parent, block) {
-      const values = Array.isArray(block.value) ? block.value : [block.value];
-      node('span', parent, values.map(v => block.labels[v] ?? v ?? '').join('、'));
-    },
-    table(parent, block, context) {
-      if (context === 'message') {
-        parent.hidden = true;
-        return;
-      }
-      const wrap = node('div', parent); wrap.className = 'table-scroll';
-      const table = node('table', wrap), head = node('tr', node('thead', table));
-      block.columns.forEach(name => node('th', head, name));
-      const body = node('tbody', table);
-      block.value.forEach(values => {
-        const row = node('tr', body);
-        values.forEach(value => node('td', row, value ?? ''));
-      });
-    },
-    'audio-info'(parent, block) {
-      const list = node('dl', parent); list.className = 'content-properties';
-      Object.entries(block.value || {}).forEach(([key, value]) => {
-        node('dt', list, key);
-        node('dd', list, typeof value === 'object' ? JSON.stringify(value) : value);
-      });
-    },
-    'video-info'(parent, block) {
-      const list = node('dl', parent); list.className = 'content-properties';
-      Object.entries(block.value || {}).forEach(([key, value]) => {
-        node('dt', list, key);
-        node('dd', list, typeof value === 'object' ? JSON.stringify(value) : value);
-      });
-    },
-  };
-  function render(parent, block, context = 'message') {
-    if (context === 'parameter' && block.kind !== 'audio' && block.kind !== 'video' && block.kind !== 'file') {
-      const values = Array.isArray(block.value) ? block.value : [block.value];
-      const value = values.map(v => block.labels[v] ?? v ?? '').join('、');
-      const tag = node('span', parent, value ? `${block.label}：${value}` : '');
-      tag.className = 'parameter';
-      tag.hidden = true;
-      return tag;
-    }
-    const section = node('section', parent); section.className = 'result';
-    section.dataset.kind = block.kind;
-    if (block.label) node('label', section, block.label);
-    const renderer = renderers[block.kind];
-    if (renderer) renderer(section, block, context);
-    else node('pre', section, typeof block.value === 'string' ? block.value : JSON.stringify(block.value, null, 2));
-    return section;
-  }
-  globalThis.ToolkitsContent = { content, message, audio, video, render, waveformPeaks, spectrum, audioBytes };
+  // Only media playback/analysis lives here; generic content is rendered by React.
+  globalThis.ToolkitsContent = { audio, video, waveformPeaks, spectrum, audioBytes };
 })();

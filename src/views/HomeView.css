@@ -1,0 +1,46 @@
+.studio-home { width: min(1180px, 100%); margin: 0 auto; padding: 22px clamp(18px, 3vw, 36px) 28px; }
+.studio-home-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.studio-home-heading h1.ant-typography { margin: 0 0 6px; font-size: 24px; }
+.studio-home-heading .ant-typography { margin-bottom: 0; font-size: 13px; }
+.studio-local-label.ant-tag { display: inline-flex; align-items: center; gap: 6px; margin: 3px 0 0; max-width: 100%; white-space: normal; }
+.studio-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.studio-section-heading h2.ant-typography { margin: 0; font-size: 16px; }
+.studio-section-heading > .ant-typography { font-size: 12px; }
+.studio-task-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.studio-task-card { min-width: 0; height: 100%; }
+.studio-task-card > .ant-card-body { display: flex; flex-direction: column; height: 100%; }
+.studio-task-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.studio-task-top .ant-tag { margin-inline-end: 0; }
+.studio-task-icon { display: grid; place-items: center; width: 32px; height: 32px; color: var(--primary); background: var(--primary-soft); border-radius: 8px; }
+.task-synthesize .studio-task-icon, .task-podcast .studio-task-icon { color: var(--violet-dark); background: var(--violet-soft); }
+.task-meeting .studio-task-icon { color: var(--blue-dark); background: var(--blue-soft); }
+.task-dubbing .studio-task-icon { color: var(--coral-dark); background: var(--coral-soft); }
+.task-video .studio-task-icon { color: var(--yellow-dark); background: var(--yellow-soft); }
+.studio-task-card h3.ant-typography { font-size: 15px; margin: 0 0 6px; }
+.studio-task-card div.ant-typography { font-size: 12px; line-height: 1.65; margin-bottom: 12px; }
+.studio-task-target.ant-typography { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; margin-bottom: 8px; }
+.studio-task-footer { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.studio-task-footer > .ant-typography { min-width: 0; font-size: 11px; line-height: 1.5; }
+.studio-task-footer .ant-btn { flex: 0 0 auto; }
+.studio-home-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; }
+.studio-home-bottom > section { min-width: 0; }
+.studio-resource-panel, .studio-recent-panel { height: 100%; }
+.studio-home-bottom .ant-card-head-title { font-size: 14px; }
+.studio-home-bottom .ant-card-extra { display: flex; align-items: center; color: var(--muted); }
+.studio-model-shortcuts { display: grid; gap: 2px; margin-bottom: 10px; }
+.studio-model-shortcut.ant-btn { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; height: auto; text-align: left; padding: 6px 8px; }
+.studio-tool-icon { width: 30px; height: 30px; flex: 0 0 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; color: var(--muted); }
+.studio-tool-copy, .studio-run-copy { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.studio-tool-copy strong, .studio-run-copy strong { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-tool-copy small, .studio-run-copy small { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-model-shortcut > svg { margin-left: auto; color: var(--muted); flex: 0 0 auto; }
+.studio-recent-list { display: grid; gap: 2px; }
+.studio-recent-run.ant-btn { display: flex; justify-content: space-between; min-height: 48px; width: 100%; height: auto; text-align: left; padding: 6px 8px; }
+.studio-recent-run .ant-tag { flex: 0 0 auto; margin-inline-end: 0; font-size: 11px; }
+.studio-panel-empty.ant-empty { margin: 10px 0 14px; }
+.studio-panel-empty .ant-empty-description { font-size: 12px; }
+.studio-panel-empty div.ant-typography { margin: 4px 0 0; font-size: 12px; }
+.studio-empty.ant-empty { padding: 28px 16px; margin: 0; }
+.studio-empty div.ant-typography { margin: 8px 0 0; font-size: 12px; }
+@media (max-width: 1000px) { .studio-home-heading { flex-direction: column; gap: 10px; } .studio-task-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .studio-home { padding: 18px 14px 24px; } .studio-task-grid, .studio-home-bottom { grid-template-columns: 1fr; } .studio-local-label.ant-tag { font-size: 11px; } }

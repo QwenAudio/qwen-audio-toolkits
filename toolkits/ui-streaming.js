@@ -68,11 +68,16 @@
       if (samples >= 16000 * 299) void stop();
     };
     function receive(event) {
-      if (event.source !== window.parent || event.data?.type !== 'toolkits-system-audio-chunk' || !native) return;
-      const raw = atob(event.data.data), view = new DataView(Uint8Array.from(raw, c => c.charCodeAt(0)).buffer);
-      const values = new Float32Array(raw.length / 2);
-      values.forEach((_, i) => { values[i] = view.getInt16(i * 2, true) / 32768; });
-      accept(values, event.data.sampleRate);
+      if (!window.ToolkitsHost?.isHostEvent(event) || event.data?.type !== 'toolkits-system-audio-chunk' || !native) return;
+      if (typeof event.data.data !== 'string' || event.data.data.length > 65536 || !Number.isFinite(event.data.sampleRate) || event.data.sampleRate < 8000 || event.data.sampleRate > 192000) return;
+      try {
+        const raw = atob(event.data.data);
+        if (raw.length % 2) return;
+        const view = new DataView(Uint8Array.from(raw, c => c.charCodeAt(0)).buffer);
+        const values = new Float32Array(raw.length / 2);
+        values.forEach((_, i) => { values[i] = view.getInt16(i * 2, true) / 32768; });
+        accept(values, event.data.sampleRate);
+      } catch { /* Ignore malformed host audio packets without disrupting capture. */ }
     }
     function abandon() {
       closed = true; void cleanup();
@@ -134,7 +139,7 @@
       }
       timer = setTimeout(() => void stop(), 299000);
       void poll();
-      return {stop};
+      return {stop, cancel: () => fail(Error('实时识别已取消'))};
     } catch (error) { await fail(error); throw error; }
   }
   globalThis.ToolkitsStreaming = {capture, Resampler};

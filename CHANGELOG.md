@@ -5,7 +5,18 @@ All notable user-facing changes are documented here. The project follows
 
 ## Unreleased
 
+### Changed
+
+- Unified the desktop and Python Agent interfaces with Ant Design themes and
+  controls, including an offline bundled Agent UI and dependency licenses.
+- Added a task homepage with model readiness and links to recent runs, simplified
+  sidebar navigation, and used the application logo in the titlebar.
+
 ### Fixed
+
+- Language switching now updates navigation, model search, Agent controls, media
+  labels, and timestamps without resetting inputs or playback. Sidebar category
+  labels are localized while model and taxonomy identifiers remain stable.
 
 - On macOS, "quit on close" exits the entire application even while the hidden
   captions window exists. Dock reopen recreates a missing main window instead of

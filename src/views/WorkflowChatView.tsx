@@ -1,3 +1,4 @@
+import { t, useLocale, formatUiTime } from '../i18n'
 import {
   useCallback,
   useEffect,
@@ -106,10 +107,7 @@ interface WorkflowChatViewProps {
 }
 
 function formatCreatedAt(timestamp: number): string {
-  return new Intl.DateTimeFormat('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(timestamp))
+  return formatUiTime(timestamp)
 }
 
 function pcm16Base64(
@@ -233,6 +231,7 @@ function WorkflowNodeResultCard({
 }: {
   result: WorkflowNodeResult
 }) {
+  useLocale()
   const normalized = normalizeHarnessResult(result.output)
   return (
     <article
@@ -276,7 +275,7 @@ function WorkflowNodeResultCard({
             </div>
           ))}
           {normalized.segments.length > 12 && (
-            <small>另有 {normalized.segments.length - 12} 个片段</small>
+            <small>{t("另有")}{normalized.segments.length - 12} {t("个片段")}</small>
           )}
         </div>
       )}
@@ -309,6 +308,7 @@ export function WorkflowChatView({
   onRunUpdate,
   onAction,
 }: WorkflowChatViewProps) {
+  useLocale()
   const [busy, setBusy] = useState(false)
   const [recording, setRecording] = useState(false)
   const [audioSource, setAudioSource] = useState<'microphone' | 'system'>(
@@ -1046,7 +1046,7 @@ export function WorkflowChatView({
       })
       if (!captionOnlyWorkflow) setSelectedTurnId(id)
       onAction(
-        captionOnlyWorkflow ? '字幕流程执行完成' : '语音对话流程执行完成',
+        captionOnlyWorkflow ? t("字幕流程执行完成") : t("语音对话流程执行完成"),
       )
     } catch (error) {
       if (!realtimeSessionRef.current.isCurrent(generation)) return
@@ -1058,7 +1058,7 @@ export function WorkflowChatView({
         error: message,
       })
       setSelectedTurnId(id)
-      onAction(`流程失败：${message}`)
+      onAction(t("流程失败：{0}", [message]))
     } finally {
       if (realtimeSessionRef.current.isCurrent(generation)) {
         clearActiveTurn(id)
@@ -1105,13 +1105,13 @@ export function WorkflowChatView({
         clearActiveTurn(turnId)
       }
       setBusy(false)
-      onAction(`无法结束实时识别：${message}`)
+      onAction(t("无法结束实时识别：{0}", [message]))
     }
   }
 
   const startStreamingSystemRecording = async () => {
     if (!streamingAsrConfig) {
-      onAction('当前编排没有流式 ASR')
+      onAction(t("当前编排没有流式 ASR"))
       return
     }
     const generation = realtimeSessionRef.current.beginTurn()
@@ -1317,8 +1317,8 @@ export function WorkflowChatView({
       setRecording(true)
       onAction(
         captionOnlyWorkflow
-          ? '实时字幕已开始'
-          : '电脑音频实时对话已开始',
+          ? t("实时字幕已开始")
+          : t("电脑音频实时对话已开始"),
       )
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -1346,7 +1346,7 @@ export function WorkflowChatView({
       })
       clearActiveTurn(turnId)
       setBusy(false)
-      onAction(`无法启动电脑音频流：${message}`)
+      onAction(t("无法启动电脑音频流：{0}", [message]))
     }
   }
 
@@ -1402,7 +1402,7 @@ export function WorkflowChatView({
         void publishCaptionOutput(message, false, 'error')
       }
       setBusy(false)
-      onAction(`无法结束电脑音频流：${message}`)
+      onAction(t("无法结束电脑音频流：{0}", [message]))
     }
   }
 
@@ -1422,14 +1422,12 @@ export function WorkflowChatView({
       const session = await startSystemAudio()
       systemAudioSessionRef.current = session.sessionId
       setRecording(true)
-      onAction('电脑音频采集已开始')
+      onAction(t("电脑音频采集已开始"))
     } catch (error) {
       systemAudioUnlistenRef.current?.()
       systemAudioUnlistenRef.current = null
       onAction(
-        `无法采集电脑音频：${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        t("无法采集电脑音频：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     }
   }
@@ -1455,9 +1453,7 @@ export function WorkflowChatView({
       await submitAudio(file)
     } catch (error) {
       onAction(
-        `电脑音频处理失败：${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        t("电脑音频处理失败：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     } finally {
       systemAudioSessionRef.current = null
@@ -1470,7 +1466,7 @@ export function WorkflowChatView({
   const startRecording = async () => {
     if (busy && asrSessionRef.current) return
     if (!streamingAsrConfig) {
-      onAction('当前编排没有流式 ASR，请上传音频或换用流式识别模型')
+      onAction(t("当前编排没有流式 ASR，请上传音频或换用流式识别模型"))
       return
     }
     const interruptedTurnId = activeTurnRef.current
@@ -1695,7 +1691,7 @@ export function WorkflowChatView({
             if (captionOutputEnabled) {
               void publishCaptionOutput(message, false, 'error')
             }
-            onAction(`实时音频失败：${message}`)
+            onAction(t("实时音频失败：{0}", [message]))
           })
       }
       source.connect(processor)
@@ -1731,7 +1727,7 @@ export function WorkflowChatView({
       if (captionOutputEnabled) {
         void publishCaptionOutput(message, false, 'error')
       }
-      onAction(`无法开始实时对话：${message}`)
+      onAction(t("无法开始实时对话：{0}", [message]))
     }
   }
 
@@ -1747,24 +1743,23 @@ export function WorkflowChatView({
       <section className="model-conversation">
         <header className="model-workspace-heading">
           <div>
-            <h1>{captionOnlyWorkflow ? '实时字幕' : '语音对话流程'}</h1>
-            <p>虚拟模型 · {workflowSummary}</p>
+            <h1>{captionOnlyWorkflow ? t("实时字幕") : t("语音对话流程")}</h1>
+            <p>{t("虚拟模型 ·")}{workflowSummary}</p>
           </div>
           <span className="model-ready-state ready">
             <i />
-            可运行
-          </span>
+            {t("可运行")}</span>
         </header>
 
         {turns.length > 0 && (
-          <nav className="conversation-index" aria-label="对话记录导航">
+          <nav className="conversation-index" aria-label={t("对话记录导航")}>
             {turns.map((turn) => (
               <button
                 type="button"
                 key={turn.id}
                 data-preview={turn.fileName}
                 title={turn.fileName}
-                aria-label={`跳转到 ${turn.fileName}`}
+                aria-label={t("跳转到 {0}", [turn.fileName])}
                 onClick={() => {
                   document
                     .getElementById(`workflow-exchange-${turn.id}`)
@@ -1782,12 +1777,12 @@ export function WorkflowChatView({
                 <GitBranch size={22} />
               </span>
               <h2>
-                {captionOnlyWorkflow ? '开始实时字幕' : '开始语音对话'}
+                {captionOnlyWorkflow ? t("开始实时字幕") : t("开始语音对话")}
               </h2>
               <p>
                 {captionOnlyWorkflow
-                  ? '选择麦克风或电脑音频，识别结果会显示在独立字幕窗口。'
-                  : '上传音频或直接录音，输入会交给当前保存的编排流程。'}
+                  ? t("选择麦克风或电脑音频，识别结果会显示在独立字幕窗口。")
+                  : t("上传音频或直接录音，输入会交给当前保存的编排流程。")}
               </p>
             </div>
           )}
@@ -1831,20 +1826,20 @@ export function WorkflowChatView({
                         <p>
                           {turn.reply ||
                             turn.transcript ||
-                            '流程已生成结果'}
+                            t("流程已生成结果")}
                         </p>
-                        <small>{turn.steps.join(' → ')}</small>
+                        <small>{turn.steps.map(step => t(step)).join(' → ')}</small>
                       </>
                     ) : (
                       <>
                         <strong>
                           {turn.status === 'running'
-                            ? '正在执行流程'
+                            ? t("正在执行流程")
                             : turn.status === 'canceled'
-                              ? '已打断'
-                              : '运行失败'}
+                              ? t("已打断")
+                              : t("运行失败")}
                         </strong>
-                        <small>{turn.error || turn.currentStep}</small>
+                        <small>{turn.error || t(turn.currentStep ?? '')}</small>
                       </>
                     )}
                     {turn.status === 'running' && (
@@ -1856,7 +1851,7 @@ export function WorkflowChatView({
                 </button>
                 {turn.status === 'running' && turn.transcript && (
                   <div className="workflow-inline-reply">
-                    <span>实时识别</span>
+                    <span>{t("实时识别")}</span>
                     <p>{turn.transcript}</p>
                   </div>
                 )}
@@ -1872,8 +1867,8 @@ export function WorkflowChatView({
                   <button
                     className="model-result-caption-button"
                     type="button"
-                    title="弹出字幕"
-                    aria-label="弹出字幕"
+                    title={t("弹出字幕")}
+                    aria-label={t("弹出字幕")}
                     onClick={() => {
                       void showCaptionOutput()
                       if (turn.transcript) {
@@ -1916,24 +1911,24 @@ export function WorkflowChatView({
                 {recording
                     ? captionOnlyWorkflow
                       ? audioSource === 'system'
-                        ? '正在为电脑音频生成字幕'
+                        ? t("正在为电脑音频生成字幕")
                         : speechStartedRef.current
-                          ? '正在识别你的声音'
-                          : '正在等待你说话'
+                          ? t("正在识别你的声音")
+                          : t("正在等待你说话")
                       : audioSource === 'system'
                         ? streamingAsrConfig
-                          ? '正在实时识别电脑音频'
-                          : '正在采集电脑音频'
+                          ? t("正在实时识别电脑音频")
+                          : t("正在采集电脑音频")
                         : speechStartedRef.current
-                          ? '正在聆听，停顿后自动提交'
-                          : '正在等待你说话'
+                          ? t("正在聆听，停顿后自动提交")
+                          : t("正在等待你说话")
                   : busy
                     ? captionOnlyWorkflow
-                      ? '正在结束字幕'
-                      : '正在执行语音对话流程'
+                      ? t("正在结束字幕")
+                      : t("正在执行语音对话流程")
                     : captionOnlyWorkflow
-                      ? '打开实时字幕'
-                      : '说点什么，或上传一段音频'}
+                      ? t("打开实时字幕")
+                      : t("说点什么，或上传一段音频")}
               </strong>
               <small>
                 {workflowSummary}
@@ -1943,7 +1938,7 @@ export function WorkflowChatView({
               active={recording}
               stream={recordingStreamRef.current}
               label={
-                audioSource === 'system' ? '电脑音频采集中' : '麦克风录音中'
+                audioSource === 'system' ? t("电脑音频采集中") : t("麦克风录音中")
               }
             />
             <div className="audio-composer-toolbar">
@@ -1951,7 +1946,7 @@ export function WorkflowChatView({
                 <button
                   className="composer-tool-button"
                   type="button"
-                  title="上传音频"
+                  title={t("上传音频")}
                   disabled={busy || recording}
                   onClick={() => fileInputRef.current?.click()}
                 >
@@ -1965,8 +1960,7 @@ export function WorkflowChatView({
                     onClick={() => setAudioSource('microphone')}
                   >
                     <Mic size={13} />
-                    麦克风
-                  </button>
+                    {t("麦克风")}</button>
                   <button
                     className={audioSource === 'system' ? 'active' : ''}
                     type="button"
@@ -1974,8 +1968,7 @@ export function WorkflowChatView({
                     onClick={() => setAudioSource('system')}
                   >
                     <MonitorSpeaker size={13} />
-                    电脑音频
-                  </button>
+                    {t("电脑音频")}</button>
                 </div>
               </div>
               <button
@@ -1983,16 +1976,16 @@ export function WorkflowChatView({
                 type="button"
                 title={
                   recording
-                    ? '结束录音'
+                    ? t("结束录音")
                     : audioSource === 'system'
                       ? captionOnlyWorkflow
-                        ? '开始电脑音频字幕'
+                        ? t("开始电脑音频字幕")
                         : streamingAsrConfig
-                          ? '开始电脑音频实时对话'
-                          : '采集电脑音频'
+                          ? t("开始电脑音频实时对话")
+                          : t("采集电脑音频")
                       : captionOnlyWorkflow
-                        ? '开始麦克风字幕'
-                        : '开始实时对话'
+                        ? t("开始麦克风字幕")
+                        : t("开始实时对话")
                 }
                 disabled={
                   busy && Boolean(asrSessionRef.current) && !recording
@@ -2028,8 +2021,8 @@ export function WorkflowChatView({
             <button
               className="icon-button"
               type="button"
-              title="关闭详情"
-              aria-label="关闭详情"
+              title={t("关闭详情")}
+              aria-label={t("关闭详情")}
               onClick={() => setSelectedTurnId(null)}
             >
               <X size={16} />
@@ -2049,7 +2042,7 @@ export function WorkflowChatView({
             {selectedTurn.nodeResults?.length > 0 ? (
               <section className="workflow-node-results">
                 <header>
-                  <strong>流程结果</strong>
+                  <strong>{t("流程结果")}</strong>
                   {transcriptExportEnabled &&
                     Boolean(selectedTurn.transcription?.segments.length) && (
                       <button
@@ -2061,12 +2054,11 @@ export function WorkflowChatView({
                             'srt',
                             selectedTurn.fileName,
                           )
-                          onAction(`${fileName} 已导出`)
+                          onAction(t("{0} 已导出", [fileName]))
                         }}
                       >
                         <Download size={14} />
-                        下载字幕
-                      </button>
+                        {t("下载字幕")}</button>
                     )}
                 </header>
                 <div>
@@ -2083,7 +2075,7 @@ export function WorkflowChatView({
             {selectedTurn.transcript && (
               <section className="workflow-text-result">
                 <header>
-                  <strong>识别文本</strong>
+                  <strong>{t("识别文本")}</strong>
                   {transcriptExportEnabled &&
                     Boolean(selectedTurn.transcription?.segments.length) && (
                       <button
@@ -2095,12 +2087,11 @@ export function WorkflowChatView({
                             'srt',
                             selectedTurn.fileName,
                           )
-                          onAction(`${fileName} 已导出`)
+                          onAction(t("{0} 已导出", [fileName]))
                         }}
                       >
                         <Download size={14} />
-                        下载字幕
-                      </button>
+                        {t("下载字幕")}</button>
                     )}
                 </header>
                 <p>{selectedTurn.transcript}</p>
@@ -2109,7 +2100,7 @@ export function WorkflowChatView({
             {selectedTurn.reply && (
               <section className="workflow-text-result assistant">
                 <header>
-                  <strong>模型回复</strong>
+                  <strong>{t("模型回复")}</strong>
                   <span>LLM</span>
                 </header>
                 <p>{selectedTurn.reply}</p>

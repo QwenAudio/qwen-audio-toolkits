@@ -1,3 +1,5 @@
+import appLogo from '../src-tauri/icons/128x128.png'
+import { modelDirectionLabel } from './domain/modelTaxonomy'
 import {
   agentInstallRegistry,
   type AgentInstallationState,
@@ -16,6 +18,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentRef,
   type CSSProperties,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
@@ -26,14 +29,16 @@ import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   ArrowLeft,
-  AudioLines,
   Bot,
-  Check,
+  ChevronDown,
   Download,
   GitBranch,
   HardDrive,
+  House,
+  Search,
+  PanelsTopLeft,
   LoaderCircle,
-  Menu,
+  Menu as MenuIcon,
   Monitor,
   Moon,
   Pin,
@@ -43,8 +48,8 @@ import {
   Settings2,
   ShoppingBag,
   Sun,
+  Trash,
   Trash2,
-  X,
 } from 'lucide-react'
 import {
   ProviderSettings,
@@ -113,7 +118,15 @@ import type {
   VadDetectionResult,
 } from './types'
 import type { WorkflowChatTurn } from './views/WorkflowChatView'
+import { Alert, Button, Card, Input, Menu, Modal, Progress, Segmented, Spin, Switch } from 'antd'
+import { UiProvider } from './components/UiProvider'
+import { HomeView } from './views/HomeView'
+import { resolveTaskTarget, type TaskPreset } from './domain/taskPresets'
 import './App.css'
+import './StudioShell.css'
+
+// Ant Design 6 exposes the native button/anchor ref; derive it from the installed API.
+type ButtonRef = ComponentRef<typeof Button>
 
 const ModelWorkspaceView = lazy(() =>
   import('./views/ModelWorkspaceView').then((module) => ({
@@ -408,7 +421,7 @@ function getInitialPinnedModels(): string[] {
   }
 }
 
-function startModelNameScroll(button: HTMLButtonElement) {
+function startModelNameScroll(button: HTMLElement) {
   const text = button.querySelector<HTMLElement>('.activity-model-name-text')
   const viewport = text?.parentElement
   if (!text || !viewport) return
@@ -451,7 +464,7 @@ function startModelNameScroll(button: HTMLButtonElement) {
   )
 }
 
-function stopModelNameScroll(button: HTMLButtonElement) {
+function stopModelNameScroll(button: HTMLElement) {
   const text = button.querySelector<HTMLElement>('.activity-model-name-text')
   text?.getAnimations().forEach((animation) => animation.cancel())
 }
@@ -479,6 +492,7 @@ function summarizeRun(run: HarnessRun): HarnessRun {
 }
 
 type ShellPage =
+  | 'home'
   | 'workspace'
   | 'extensions'
   | 'agent-catalog'
@@ -492,10 +506,10 @@ const ACCENT_OPTIONS: {
   label: string
   swatch: string
 }[] = [
-  { id: 'mint', label: '青瓷绿', swatch: '#4c7e6c' },
-  { id: 'indigo', label: '靛蓝', swatch: '#4d63b0' },
-  { id: 'amber', label: '琥珀', swatch: '#9a7a2f' },
-  { id: 'rose', label: '玫瑰', swatch: '#a95f6f' },
+  { id: 'mint', label: '青瓷绿', swatch: '#0f766e' },
+  { id: 'indigo', label: '靛蓝', swatch: '#4f46e5' },
+  { id: 'amber', label: '琥珀', swatch: '#b45309' },
+  { id: 'rose', label: '玫瑰', swatch: '#be123c' },
 ]
 
 type SidebarDensity = 'comfortable' | 'compact'
@@ -522,9 +536,9 @@ const SETTINGS_SECTIONS: {
 function App() {
   const locale = useLocale()
   const [view, setView] = useState<AppView>('workspace')
-  const [shellPage, setShellPage] = useState<ShellPage>('workspace')
+  const [shellPage, setShellPage] = useState<ShellPage>('home')
+  const [taskQuery, setTaskQuery] = useState('')
   const [agentCategory, setAgentCategory] = useState('all')
-  const [expandedAgentCategory, setExpandedAgentCategory] = useState<string | null>(null)
   const [agentSecondary, setAgentSecondary] = useState('all')
   const [agentCatalog, setAgentCatalog] = useState<readonly AgentCatalogEntry[]>([])
   const [agentCatalogRefreshing, setAgentCatalogRefreshing] = useState(false)
@@ -607,6 +621,7 @@ function App() {
   )
   const [selectedPluginId, setSelectedPluginId] =
     useState(getInitialSelectedPluginId)
+  const [requestedRunId, setRequestedRunId] = useState<string | null>(null)
   const [workflows, setWorkflows] = useState<SavedWorkflow[]>(
     listSavedWorkflows,
   )
@@ -634,12 +649,34 @@ function App() {
   )
   const [draggingModelId, setDraggingModelId] = useState<string | null>(null)
   const [dropTargetModelId, setDropTargetModelId] = useState<string | null>(null)
-  const [pendingSidebarRemovalId, setPendingSidebarRemovalId] = useState<
-    string | null
-  >(null)
-  const extensionsTriggerRef = useRef<HTMLButtonElement>(null)
-  const agentCatalogTriggerRef = useRef<HTMLButtonElement>(null)
-  const settingsTriggerRef = useRef<HTMLButtonElement>(null)
+  const [removingModelIds, setRemovingModelIds] = useState<Set<string>>(() => new Set())
+  const removingModelsRef = useRef(new Set<string>())
+  const removingAgentsRef = useRef(new Set<string>())
+  const latestExecutionRef = useRef({ runs, activeRunIds })
+  latestExecutionRef.current = { runs, activeRunIds }
+  const latestAgentsRef = useRef(pythonAgents)
+  latestAgentsRef.current = pythonAgents
+  const [modal, modalContextHolder] = Modal.useModal()
+  const confirmationOpenRef = useRef(0)
+  const confirmAction = async (title: string, content: string, danger = true) => {
+    confirmationOpenRef.current += 1
+    try {
+      return await modal.confirm({
+        title,
+        content,
+        centered: true,
+        okText: t('确认'),
+        cancelText: t('取消'),
+        okButtonProps: { danger },
+        autoFocusButton: 'cancel',
+      })
+    } finally {
+      confirmationOpenRef.current -= 1
+    }
+  }
+  const extensionsTriggerRef = useRef<ButtonRef>(null)
+  const agentCatalogTriggerRef = useRef<ButtonRef>(null)
+  const settingsTriggerRef = useRef<ButtonRef>(null)
   const [settingsSection, setSettingsSection] =
     useState<SettingsSection | 'all'>('all')
   const [clearingHistory, setClearingHistory] = useState(false)
@@ -673,6 +710,7 @@ function App() {
         : 'light'
       : themePreference
   const usesOverlayTitlebar =
+    isTauriRuntime() &&
     typeof navigator !== 'undefined' &&
     /Macintosh|Mac OS X/.test(navigator.userAgent)
   const leaveShellPage = useCallback(() => {
@@ -702,7 +740,8 @@ function App() {
   useEffect(() => {
     if (shellPage === 'workspace') return undefined
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') {
+      // Let Modal cancel itself without navigating away from the current page.
+      if (event.key !== 'Escape' || event.defaultPrevented || confirmationOpenRef.current > 0 || document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden), .ant-popover:not(.ant-popover-hidden), .ant-modal-wrap:not([style*="display: none"])')) {
         return
       }
       event.preventDefault()
@@ -780,7 +819,7 @@ function App() {
       await revealInFileManager(dataDirectory)
     } catch (error) {
       notify(
-        `无法打开数据目录：${error instanceof Error ? error.message : String(error)}`,
+        t("无法打开数据目录：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     }
   }
@@ -789,10 +828,10 @@ function App() {
     setCleaningCache(true)
     try {
       const removed = await cleanupDownloadCache()
-      notify(removed > 0 ? `已清理 ${removed} 个下载缓存文件` : '没有可清理的下载缓存')
+      notify(removed > 0 ? t("已清理 {0} 个下载缓存文件", [removed]) : t("没有可清理的下载缓存"))
     } catch (error) {
       notify(
-        `清理下载缓存失败：${error instanceof Error ? error.message : String(error)}`,
+        t("清理下载缓存失败：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     } finally {
       setCleaningCache(false)
@@ -1053,7 +1092,7 @@ function App() {
     repairingDependenciesRef.current.add(selectedPlugin.id)
     void (async () => {
       try {
-        notify(`正在补齐 ${selectedPlugin.name} 的配套组件`)
+        notify(t("正在补齐 {0} 的配套组件", [selectedPlugin.name]))
         for (const dependency of missing) {
           const dependencyId = getModelBinding(
             modelBindings,
@@ -1070,13 +1109,11 @@ function App() {
         ])
         setPlugins(nextPlugins)
         setCatalog(nextCatalog)
-        notify(`${selectedPlugin.name} 的配套组件已就绪`)
+        notify(t("{0} 的配套组件已就绪", [selectedPlugin.name]))
       } catch (error) {
         repairingDependenciesRef.current.delete(selectedPlugin.id)
         notify(
-          `配套组件安装失败：${
-            error instanceof Error ? error.message : String(error)
-          }`,
+          t("配套组件安装失败：{0}", [error instanceof Error ? error.message : String(error)]),
         )
       }
     })()
@@ -1246,16 +1283,7 @@ function App() {
     return () => window.clearTimeout(timer)
   }, [toast])
 
-  useEffect(() => {
-    if (!pendingSidebarRemovalId) return undefined
-    const timer = window.setTimeout(
-      () => setPendingSidebarRemovalId(null),
-      3200,
-    )
-    return () => window.clearTimeout(timer)
-  }, [pendingSidebarRemovalId])
-
-  const notify = (message: string) => setToast(message)
+  const notify = useCallback((message: string) => setToast(message), [])
 
   const downloadApplicationUpdate = async (silent = false) => {
     if (
@@ -1287,12 +1315,12 @@ function App() {
         status: 'downloaded',
         progress: 100,
       }))
-      if (!silent) notify('更新已下载，点击“重启安装”完成更新')
+      if (!silent) notify(t("更新已下载，点击“重启安装”完成更新"))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       appUpdateStatusRef.current = 'error'
       setAppUpdate((current) => ({ ...current, status: 'error', message }))
-      if (!silent) notify(`下载更新失败：${message}`)
+      if (!silent) notify(t("下载更新失败：{0}", [message]))
     }
   }
 
@@ -1314,12 +1342,12 @@ function App() {
       if (result.status === 'available') {
         appUpdateStatusRef.current = 'available'
         setAppUpdate({ status: 'available', update: result.update })
-        if (!silent) notify(`发现新版本 ${result.update.version}，正在后台下载`)
+        if (!silent) notify(t("发现新版本 {0}，正在后台下载", [result.update.version]))
         void downloadApplicationUpdate(silent)
       } else if (result.status === 'current') {
         appUpdateStatusRef.current = 'current'
         setAppUpdate({ status: 'current' })
-        if (!silent) notify('当前已是最新版本')
+        if (!silent) notify(t("当前已是最新版本"))
       } else {
         appUpdateStatusRef.current = 'unavailable'
         setAppUpdate({ status: 'unavailable', message: result.message })
@@ -1329,13 +1357,13 @@ function App() {
       const message = error instanceof Error ? error.message : String(error)
       appUpdateStatusRef.current = 'error'
       setAppUpdate({ status: 'error', message })
-      if (!silent) notify(`检查更新失败：${message}`)
+      if (!silent) notify(t("检查更新失败：{0}", [message]))
     }
   }
 
   const applyApplicationUpdate = async () => {
     if (activeRunIds.size > 0) {
-      notify('请等待当前模型任务结束后再安装更新')
+      notify(t("请等待当前模型任务结束后再安装更新"))
       return
     }
     if (
@@ -1346,6 +1374,12 @@ function App() {
     }
     if (appUpdateStatusRef.current === 'available') {
       await downloadApplicationUpdate()
+    }
+    if (appUpdateStatusRef.current !== 'downloaded') return
+    if (!(await confirmAction(t('重启安装'), t('安装更新将重启应用，请先保存当前工作。'), false))) return
+    if (latestExecutionRef.current.activeRunIds.size > 0) {
+      notify(t('请等待当前模型任务结束后再安装更新'))
+      return
     }
     if (appUpdateStatusRef.current !== 'downloaded') return
     appUpdateStatusRef.current = 'installing'
@@ -1362,7 +1396,7 @@ function App() {
       const message = error instanceof Error ? error.message : String(error)
       appUpdateStatusRef.current = 'error'
       setAppUpdate((current) => ({ ...current, status: 'error', message }))
-      notify(`安装更新失败：${message}`)
+      notify(t("安装更新失败：{0}", [message]))
     }
   }
 
@@ -1525,7 +1559,7 @@ function App() {
 
   const openProviderSettings = (providerId: string) => {
     if (providerId === 'api.openai-compatible' || providerId.startsWith('api.custom.')) {
-      notify('通用自定义服务配置已移除，请在对应 Agent 中配置账号。')
+      notify(t("通用自定义服务配置已移除，请在对应 Agent 中配置账号。"))
       return
     }
     setSettingsSection('accounts')
@@ -1540,10 +1574,41 @@ function App() {
   }
 
   const selectPlugin = (pluginId: string) => {
+    setRequestedRunId(null)
+    setShellPage('workspace')
     setSelectedPythonAgent(null)
     setSelectedPluginId(pluginId)
     setWorkflowSelected(false)
     changeView('workspace')
+  }
+
+  const openRecentRun = (run: HarnessRun) => {
+    const model = orderedRunnablePlugins.find(entry => run.modelId ? entry.id === run.modelId : entry.providerId === run.providerId)
+    if (!model) {
+      notify(t('此记录的模型当前不可用，请先在模型商店恢复该模型。'))
+      return
+    }
+    selectPlugin(model.id)
+    setRequestedRunId(run.id)
+  }
+
+  const launchTask = (task: TaskPreset) => {
+    const target = resolveTaskTarget(task, orderedRunnablePlugins, pythonAgents)
+    if (target?.kind === 'model') {
+      selectPlugin(target.id)
+    } else if (target?.kind === 'agent') {
+      setSelectedPythonAgent(target.id)
+      setWorkflowSelected(false)
+      setView('workspace')
+      setShellPage('workspace')
+      setSidebarOpen(false)
+    } else if (task.agentId) {
+      setAgentCategory('all')
+      setAgentSecondary('all')
+      openAgentCatalog()
+    } else {
+      openExtensions()
+    }
   }
 
   const updateWorkflowTurns = (
@@ -1603,22 +1668,18 @@ function App() {
       (run) => !activeRunIds.has(run.id),
     )
     if (!removableRuns.length && !Object.keys(workflowTurns).length) {
-      notify('当前没有历史消息')
+      notify(t("当前没有历史消息"))
       return
     }
-    if (
-      !window.confirm(
-        `确定清除 ${removableRuns.length} 条历史记录吗？此操作无法撤销。`,
-      )
-    ) {
-      return
-    }
+    if (clearingHistory) return
     setClearingHistory(true)
     try {
+      if (!(await confirmAction(t('清除历史'), t('确定清除 {0} 条历史记录吗？此操作无法撤销。', [removableRuns.length])))) return
+      const safeRuns = removableRuns.filter((run) => !latestExecutionRef.current.activeRunIds.has(run.id))
       await Promise.all(
-        removableRuns.map((run) => deleteHarnessRun(run.id)),
+        safeRuns.map((run) => deleteHarnessRun(run.id)),
       )
-      const removableIds = new Set(removableRuns.map((run) => run.id))
+      const removableIds = new Set(safeRuns.map((run) => run.id))
       setRuns((current) =>
         current.filter((run) => !removableIds.has(run.id)),
       )
@@ -1626,10 +1687,10 @@ function App() {
       if (isTauriRuntime()) {
         void emit(HISTORY_CLEARED_EVENT, {}).catch(() => undefined)
       }
-      notify('历史消息已清除')
+      notify(t("历史消息已清除"))
     } catch (error) {
       notify(
-        `清除失败：${error instanceof Error ? error.message : String(error)}`,
+        t("清除失败：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     } finally {
       setClearingHistory(false)
@@ -1743,23 +1804,25 @@ function App() {
   const clearConversationRuns = async (runIds: string[]): Promise<boolean> => {
     const removableIds = runIds.filter((id) => !activeRunIds.has(id))
     if (!removableIds.length) {
-      notify('当前没有可清除的对话记录')
+      notify(t("当前没有可清除的对话记录"))
       return false
     }
-    if (!window.confirm(`确定清除当前模型的 ${removableIds.length} 条对话记录吗？`)) {
+    if (!(await confirmAction(t('清除历史'), t('确定清除当前模型的 {0} 条对话记录吗？', [removableIds.length])))) {
       return false
     }
+    const safeIds = removableIds.filter((id) => !latestExecutionRef.current.activeRunIds.has(id))
+    if (!safeIds.length) return false
     try {
-      await Promise.all(removableIds.map((id) => deleteHarnessRun(id)))
-      const removed = new Set(removableIds)
+      await Promise.all(safeIds.map((id) => deleteHarnessRun(id)))
+      const removed = new Set(safeIds)
       setRuns((current) => current.filter((run) => !removed.has(run.id)))
       if (isTauriRuntime()) {
-        void emit(RUNS_REMOVED_EVENT, removableIds).catch(() => undefined)
+        void emit(RUNS_REMOVED_EVENT, safeIds).catch(() => undefined)
       }
-      notify('当前模型的对话记录已清除')
+      notify(t("当前模型的对话记录已清除"))
       return true
     } catch (error) {
-      notify(`清除失败：${error instanceof Error ? error.message : String(error)}`)
+      notify(t("清除失败：{0}", [error instanceof Error ? error.message : String(error)]))
       return false
     }
   }
@@ -1877,25 +1940,89 @@ function App() {
     return execution
   }
 
+  const isModelRunning = (plugin: ModelPlugin) => {
+    const { runs: currentRuns, activeRunIds: currentActiveIds } = latestExecutionRef.current
+    return currentRuns.some((run) =>
+      currentActiveIds.has(run.id) &&
+      (run.conversationProviderId ?? run.providerId) === plugin.providerId &&
+      (!plugin.providerId?.startsWith('api.') || run.modelId === plugin.version),
+    )
+  }
+
+  const removeSidebarModel = async (plugin: ModelPlugin) => {
+    if (isModelRunning(plugin) || removingModelsRef.current.has(plugin.id)) return
+    const apiPlugin = plugin.providerId?.startsWith('api.') === true
+    const references = referencingModels(plugin.id, [...plugins, ...cloudModelPlugins], modelBindings)
+    removingModelsRef.current.add(plugin.id)
+    setRemovingModelIds(new Set(removingModelsRef.current))
+    try {
+      const content = apiPlugin
+        ? t('确定从工作台移除 {0} 吗？', [plugin.name])
+        : references.length
+          ? t('{0} 仍被引用；将隐藏模型并保留共享权重。', [plugin.name])
+          : t('确定删除 {0} 的模型权重吗？此操作无法撤销。', [plugin.name])
+      if (!(await confirmAction(t('删除模型'), content))) return
+      if (isModelRunning(plugin)) {
+        notify(t('模型运行中，暂时无法删除'))
+        return
+      }
+      if (apiPlugin) {
+        await refreshThenPersistCloudModelState({
+          refreshModels: refreshModelStore,
+          persistCloudState: () => setCloudModelInstalled(plugin.id, false),
+        })
+        notify(t('{0} 已从侧栏移除', [plugin.name]))
+      } else {
+        const { plugins: next, removal } = await uninstallModelPlugin(plugin.id)
+        setPlugins(next)
+        if (removal.deleted) removeModelBindings(plugin.id)
+        notify(removal.retained
+          ? t('{0} 已隐藏；共享权重仍被 {1} 个模型引用', [plugin.name, removal.referencedBy.length])
+          : t('{0} 的模型权重已删除', [plugin.name]))
+      }
+      window.requestAnimationFrame(() => extensionsTriggerRef.current?.focus())
+    } catch (error) {
+      notify(t('删除失败：{0}', [error instanceof Error ? error.message : String(error)]))
+    } finally {
+      removingModelsRef.current.delete(plugin.id)
+      setRemovingModelIds(new Set(removingModelsRef.current))
+    }
+  }
+
+  const removePythonAgent = async (id: string) => {
+    if (!isTauriRuntime() || removingAgentsRef.current.has(id)) return
+    const agent = latestAgentsRef.current.find((item) => item.id === id)
+    if (!agent || agent.status === 'installing' || agent.status === 'uninstalling' || agent.status === 'uninstalled') return
+    removingAgentsRef.current.add(id)
+    try {
+      if (!(await confirmAction(t('卸载'), t('确定卸载 {0} 吗？', [agent.title])))) return
+      const current = latestAgentsRef.current.find((item) => item.id === id)
+      if (!current || current.status === 'installing' || current.status === 'uninstalling' || current.status === 'uninstalled') return
+      await uninstallAgentUi(id)
+      setSelectedPythonAgent((selected) => selected === id ? null : selected)
+      notify(t('{0} 已卸载', [agent.title]))
+      window.requestAnimationFrame(() => agentCatalogTriggerRef.current?.focus())
+    } catch (error) {
+      notify(t('卸载失败：{0}', [String(error)]))
+    } finally {
+      removingAgentsRef.current.delete(id)
+    }
+  }
+
   const renderPluginSidebarEntry = (plugin: ModelPlugin) => {
     const active =
+      shellPage === 'workspace' &&
       view === 'workspace' &&
       !workflowSelected &&
       !activePythonAgent &&
       selectedPlugin.id === plugin.id
-    const apiPlugin = plugin.providerId?.startsWith('api.') === true
     const pinned = pinnedModelIds.includes(plugin.id)
-    const running = runs.some(
-      (run) =>
-        run.conversationVisible !== false &&
-        activeRunIds.has(run.id) &&
-        (run.conversationProviderId ?? run.providerId) === plugin.providerId &&
-        (!apiPlugin || run.modelId === plugin.version),
-    )
+    const running = isModelRunning(plugin)
+    const removing = removingModelIds.has(plugin.id)
     return (
       <div
         className={`installed-model-entry${draggingModelId === plugin.id ? ' dragging' : ''}${dropTargetModelId === plugin.id ? ' drop-target' : ''}`}
-        draggable
+        draggable={!removing}
         key={plugin.id}
         onDragStart={(event) => {
           setDraggingModelId(plugin.id)
@@ -1931,9 +2058,9 @@ function App() {
           setDropTargetModelId(null)
         }}
       >
-        <button
+        <Button
           className={`installed-model-button${active ? ' active' : ''}`}
-          type="button"
+          type="text"
           aria-label={plugin.name}
           title={plugin.name}
           aria-current={active ? 'page' : undefined}
@@ -1959,401 +2086,181 @@ function App() {
               {plugin.name}
             </span>
           </span>
-        </button>
+        </Button>
         {running && (
           <span
             className="installed-model-running"
-            aria-label={`${plugin.name} 运行中`}
+            aria-label={t("{0} 运行中", [plugin.name])}
           >
             <LoaderCircle className="sidebar-model-spinner" size={14} />
           </span>
         )}
         {draggingModelId === null && (
           <div className={`installed-model-actions${pinned ? ' pinned' : ''}`}>
-            <button
+            <Button
               className="installed-model-pin"
-              type="button"
-              aria-label={`${pinned ? '取消置顶' : '置顶'} ${plugin.name}`}
-              title={pinned ? '取消置顶' : '置顶'}
+              type="text"
+              size="small"
+              aria-label={`${t(pinned ? '取消置顶' : '置顶')} ${plugin.name}`}
+              title={t(pinned ? '取消置顶' : '置顶')}
               aria-pressed={pinned}
               draggable={false}
+              icon={<Pin size={12} strokeWidth={1.5} fill={pinned ? 'currentColor' : 'none'} />}
               onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation()
                 togglePinnedModel(plugin.id)
               }}
-            >
-              <Pin
-                size={14}
-                strokeWidth={1.45}
-                fill={pinned ? 'currentColor' : 'none'}
-              />
-            </button>
-            <button
-              className={`installed-model-remove${pendingSidebarRemovalId === plugin.id ? ' confirming' : ''}`}
-              type="button"
-              aria-label={`删除 ${plugin.name}`}
-              title={
-                running
-                  ? '模型运行中，暂时无法删除'
-                  : pendingSidebarRemovalId === plugin.id
-                    ? '再次点击确认删除'
-                    : '删除模型'
-              }
-              disabled={running}
+            />
+            <Button
+              className="installed-model-remove"
+              type="text"
+              size="small"
+              danger
+              aria-label={t('删除 {0}', [plugin.name])}
+              title={t(running ? '模型运行中，暂时无法删除' : '删除模型')}
+              disabled={running || removing || (!isTauriRuntime() && !plugin.providerId?.startsWith('api.'))}
+              loading={removing}
               draggable={false}
+              icon={<Trash size={15} strokeWidth={1.8} />}
               onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation()
-                const references = referencingModels(plugin.id, [
-                  ...plugins,
-                  ...cloudModelPlugins,
-                ], modelBindings)
-                if (pendingSidebarRemovalId !== plugin.id) {
-                  setPendingSidebarRemovalId(plugin.id)
-                  notify(
-                    apiPlugin
-                      ? `再次点击垃圾桶确认从工作台移除 ${plugin.name}`
-                      : references.length
-                      ? `${plugin.name} 仍被引用；再次点击将隐藏模型并保留权重`
-                      : `再次点击垃圾桶确认删除 ${plugin.name} 的模型权重`,
-                  )
-                  return
-                }
-                setPendingSidebarRemovalId(null)
-                if (apiPlugin) {
-                  void refreshThenPersistCloudModelState({
-                    refreshModels: refreshModelStore,
-                    persistCloudState: () =>
-                      setCloudModelInstalled(plugin.id, false),
-                  })
-                    .then(() => notify(`${plugin.name} 已从侧栏移除`))
-                    .catch((error) =>
-                      notify(
-                        `移除失败：${
-                          error instanceof Error ? error.message : String(error)
-                        }`,
-                      ),
-                    )
-                } else {
-                  void uninstallModelPlugin(plugin.id)
-                    .then(({ plugins: next, removal }) => {
-                      setPlugins(next)
-                      if (removal.deleted) removeModelBindings(plugin.id)
-                      notify(
-                        removal.retained
-                          ? `${plugin.name} 已隐藏；共享权重仍被 ${removal.referencedBy.length} 个模型引用`
-                          : `${plugin.name} 的模型权重已删除`,
-                      )
-                    })
-                    .catch((error) => {
-                      notify(
-                        `删除失败：${
-                          error instanceof Error ? error.message : String(error)
-                        }`,
-                      )
-                    })
-                }
+                void removeSidebarModel(plugin)
               }}
-            >
-              <Trash2 size={14} strokeWidth={1.45} />
-            </button>
+            />
           </div>
         )}
       </div>
     )
   }
 
+  const updating = appUpdate.status === 'checking' || appUpdate.status === 'downloading' || appUpdate.status === 'installing'
+  const updateDescription = appUpdate.status === 'available'
+    ? t('版本 {0} 已可用', [appUpdate.update?.version])
+    : appUpdate.status === 'downloading'
+      ? appUpdate.progress === undefined ? t('正在下载安装包') : t('正在下载 {0}%', [Math.round(appUpdate.progress)])
+      : appUpdate.status === 'downloaded'
+        ? t('版本 {0} 已下载，点击重启安装', [appUpdate.update?.version])
+        : appUpdate.status === 'installing'
+          ? t('正在安装更新')
+          : appUpdate.status === 'current'
+            ? t('QwenAudio Toolkits {0} 已是最新版', [runtime.version])
+            : appUpdate.message ?? t('当前版本 {0}', [runtime.version])
   const settingsRows: Record<SettingsSection, ReactNode> = {
-    accounts: <div className="provider-account-dialog provider-account-page">
-      <p className="account-dialog-description">管理 Agent 使用的云端服务账号。配置后返回 Agent 即可使用。</p>
+    accounts: <div className="studio-accounts">
+      <p className="account-dialog-description">{t('管理 Agent 使用的云端服务账号。配置后返回 Agent 即可使用。')}</p>
       <ProviderSettings onCatalogChanged={setCatalog} onAction={notify} />
     </div>,
     general: (
       <>
-        <div className="settings-card">
-        <div className="settings-row">
-          <span>
-            <strong>界面语言</strong>
-            <small>选择界面显示语言，立即生效</small>
-          </span>
-          <div className="settings-segmented" aria-label="界面语言">
-            {LOCALE_OPTIONS.map(([value, label]) => (
-              <button
-                className={locale === value ? 'active' : ''}
-                type="button"
-                key={value}
-                lang={value}
-                aria-pressed={locale === value}
-                onClick={() => setLocale(value)}
-              >
-                {label}
-              </button>
-            ))}
+        <Card size="small" className="studio-settings-card">
+          <div className="settings-row">
+            <span><strong>{t('界面语言')}</strong><small>{t('选择界面显示语言，立即生效')}</small></span>
+            <Segmented<Locale>
+              aria-label={t('界面语言')}
+              value={locale}
+              options={LOCALE_OPTIONS.map(([value, label]) => ({ value, label: <span lang={value}>{label}</span> }))}
+              onChange={setLocale}
+            />
           </div>
-        </div>
-        <div className="settings-row">
-          <span>
-            <strong>关闭窗口时</strong>
-            <small>隐藏到程序坞可以快速唤回，退出则完全关闭应用</small>
-          </span>
-          <div className="settings-segmented" aria-label="关闭窗口时">
-            {(
-              [
-                [false, '隐藏到程序坞'],
-                [true, '退出应用'],
-              ] as const
-            ).map(([quit, label]) => (
-              <button
-                className={quitOnClose === quit ? 'active' : ''}
-                type="button"
-                key={label}
-                aria-pressed={quitOnClose === quit}
-                onClick={() => selectCloseBehavior(quit)}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="settings-row">
+            <span><strong>{t('关闭窗口时')}</strong><small>{t('隐藏到程序坞可以快速唤回，退出则完全关闭应用')}</small></span>
+            <Segmented
+              aria-label={t('关闭窗口时')}
+              value={quitOnClose ? 'quit' : 'dock'}
+              options={[{ value: 'dock', label: t('隐藏到程序坞') }, { value: 'quit', label: t('退出应用') }]}
+              onChange={(value) => selectCloseBehavior(value === 'quit')}
+            />
           </div>
-        </div>
-        <div className="settings-row">
-          <span>
-            <strong>自动检查更新</strong>
-            <small>应用运行期间定期检查是否有新版本</small>
-          </span>
-          <button
-            className="settings-switch"
-            type="button"
-            role="switch"
-            aria-checked={autoUpdateCheck}
-            aria-label="自动检查更新"
-            onClick={() => selectAutoUpdateCheck(!autoUpdateCheck)}
-          />
-        </div>
-        </div>
-        <div className="settings-group-label">更新与数据</div>
-        <div className="settings-card">
-        <div className="settings-row">
-        <span>
-          <strong>软件更新</strong>
-          <small>
-            {appUpdate.status === 'available'
-              ? `版本 ${appUpdate.update?.version} 已可用`
-              : appUpdate.status === 'downloading'
-                ? appUpdate.progress === undefined
-                  ? '正在下载安装包'
-                  : `正在下载 ${Math.round(appUpdate.progress)}%`
-                : appUpdate.status === 'downloaded'
-                  ? `版本 ${appUpdate.update?.version} 已下载，点击重启安装`
-                  : appUpdate.status === 'installing'
-                    ? '正在安装更新'
-                    : appUpdate.status === 'current'
-                      ? `QwenAudio Toolkits ${runtime.version} 已是最新版`
-                      : appUpdate.message ?? `当前版本 ${runtime.version}`}
-          </small>
-        </span>
-        <button
-          className="settings-update-action"
-          type="button"
-          disabled={
-            appUpdate.status === 'checking' ||
-            appUpdate.status === 'downloading' ||
-            appUpdate.status === 'installing' ||
-            appUpdate.status === 'unavailable'
-          }
-          onClick={() =>
-            appUpdate.status === 'available' ||
-            appUpdate.status === 'downloaded'
-              ? void applyApplicationUpdate()
-              : void checkApplicationUpdate()
-          }
-        >
-          {appUpdate.status === 'checking' ||
-          appUpdate.status === 'downloading' ||
-          appUpdate.status === 'installing' ? (
-            <LoaderCircle className="model-spin" size={13} />
-          ) : appUpdate.status === 'available' ||
-            appUpdate.status === 'downloaded' ? (
-            <Download size={13} />
-          ) : (
-            <RefreshCw size={13} />
+          <div className="settings-row">
+            <span><strong>{t('自动检查更新')}</strong><small>{t('应用运行期间定期检查是否有新版本')}</small></span>
+            <Switch checked={autoUpdateCheck} aria-label={t('自动检查更新')} onChange={selectAutoUpdateCheck} />
+          </div>
+        </Card>
+        <div className="settings-group-label">{t('更新与数据')}</div>
+        <Card size="small" className="studio-settings-card">
+          <div className="settings-row">
+            <span><strong>{t('软件更新')}</strong><small>{updateDescription}</small></span>
+            <Button
+              loading={updating}
+              disabled={updating || appUpdate.status === 'unavailable'}
+              icon={appUpdate.status === 'available' || appUpdate.status === 'downloaded' ? <Download size={14} /> : <RefreshCw size={14} />}
+              onClick={() => appUpdate.status === 'available' || appUpdate.status === 'downloaded' ? void applyApplicationUpdate() : void checkApplicationUpdate()}
+            >
+              {t(appUpdate.status === 'available' ? '下载并安装' : appUpdate.status === 'downloaded' ? '重启安装' : appUpdate.status === 'checking' ? '检查中' : appUpdate.status === 'downloading' ? '下载中' : appUpdate.status === 'installing' ? '安装中' : appUpdate.status === 'unavailable' ? '开发版本' : '检查更新')}
+            </Button>
+          </div>
+          {(appUpdate.status === 'downloading' || appUpdate.status === 'installing') && (
+            <Progress className="studio-update-progress" aria-label={updateDescription} percent={appUpdate.progress ?? 0} status="active" showInfo={appUpdate.progress !== undefined} size="small" />
           )}
-          {appUpdate.status === 'available'
-            ? '下载并安装'
-            : appUpdate.status === 'downloaded'
-              ? '重启安装'
-              : appUpdate.status === 'checking'
-                ? '检查中'
-                : appUpdate.status === 'downloading'
-                  ? '下载中'
-                  : appUpdate.status === 'installing'
-                    ? '安装中'
-                    : appUpdate.status === 'unavailable'
-                      ? '开发版本'
-                      : '检查更新'}
-        </button>
-      </div>
-      <div className="settings-row">
-        <span>
-          <strong>任务数据</strong>
-          <small>输入、结果和运行记录仅保存在本机</small>
-        </span>
-        <button
-          className="settings-danger-action"
-          type="button"
-          disabled={clearingHistory}
-          onClick={() => void clearAllHistory()}
-        >
-          {clearingHistory ? (
-            <LoaderCircle className="model-spin" size={13} />
-          ) : (
-            <Trash2 size={13} />
-          )}
-          清除历史
-        </button>
-      </div>
-      <div className="settings-row">
-        <span>
-          <strong>应用版本</strong>
-          <small>QwenAudio Toolkits 桌面版</small>
-        </span>
-        <span className="settings-value">v{runtime.version}</span>
-      </div>
-      </div>
-      <div className="settings-group-label">运行环境</div>
-      <div className="settings-card">
-      <div className="settings-row">
-        <span>
-          <strong>Harness Runtime</strong>
-          <small>{runtime.backend}</small>
-        </span>
-        <span className="settings-value ready">{runtime.apiUrl}</span>
-      </div>
-      <div className="settings-row">
-        <span>
-          <strong>运行设备</strong>
-          <small>{runtime.platform}</small>
-        </span>
-        <span className="settings-value">{runtime.device}</span>
-      </div>
-      </div>
+          {appUpdate.status === 'error' && <Alert type="error" showIcon title={appUpdate.message} />}
+          <div className="settings-row">
+            <span><strong>{t('任务数据')}</strong><small>{t('输入、结果和运行记录仅保存在本机')}</small></span>
+            <Button danger loading={clearingHistory} icon={<Trash2 size={14} />} onClick={() => void clearAllHistory()}>{t('清除历史')}</Button>
+          </div>
+          <div className="settings-row">
+            <span><strong>{t('应用版本')}</strong><small>{t('QwenAudio Toolkits 桌面版')}</small></span>
+            <span className="settings-value">v{runtime.version}</span>
+          </div>
+        </Card>
+        <div className="settings-group-label">{t('运行环境')}</div>
+        <Card size="small" className="studio-settings-card">
+          <div className="settings-row">
+            <span><strong>Harness Runtime</strong><small>{runtime.backend}</small></span>
+            <span className="settings-value ready">{runtime.apiUrl}</span>
+          </div>
+          <div className="settings-row">
+            <span><strong>{t('运行设备')}</strong><small>{runtime.platform}</small></span>
+            <span className="settings-value">{runtime.device}</span>
+          </div>
+        </Card>
       </>
     ),
     appearance: (
-      <>
-        <div className="settings-card">
-        <div className="settings-row theme-settings-row">
-        <span>
-          <strong>外观主题</strong>
-          <small>使用系统外观，或固定浅色与深色模式</small>
-        </span>
-        <div className="theme-segmented" aria-label="外观主题">
-          {(
-            [
-              ['system', Monitor, '跟随系统'],
-              ['light', Sun, '浅色'],
-              ['dark', Moon, '深色'],
-            ] as const
-          ).map(([theme, Icon, label]) => (
-            <button
-              className={themePreference === theme ? 'active' : ''}
-              type="button"
-              key={theme}
-              title={label}
-              aria-label={label}
-              aria-pressed={themePreference === theme}
-              onClick={() => selectTheme(theme)}
-            >
-              <Icon size={14} />
-              <span>{label}</span>
-            </button>
-          ))}
+      <Card size="small" className="studio-settings-card">
+        <div className="settings-row">
+          <span><strong>{t('外观主题')}</strong><small>{t('使用系统外观，或固定浅色与深色模式')}</small></span>
+          <Segmented<ThemePreference>
+            aria-label={t('外观主题')}
+            value={themePreference}
+            options={([
+              ['system', Monitor, t("跟随系统")], ['light', Sun, t("浅色")], ['dark', Moon, t("深色")],
+            ] as const).map(([value, Icon, label]) => ({ value, icon: <Icon size={14} />, label: t(label) }))}
+            onChange={selectTheme}
+          />
         </div>
-      </div>
-      <div className="settings-row">
-        <span>
-          <strong>强调色</strong>
-          <small>按钮、选中项与高亮状态使用的主题色</small>
-        </span>
-        <div className="accent-swatches" aria-label="强调色">
-          {ACCENT_OPTIONS.map(({ id, label, swatch }) => (
-            <button
-              className={`accent-swatch${accent === id ? ' active' : ''}`}
-              type="button"
-              key={id}
-              title={label}
-              aria-label={label}
-              aria-pressed={accent === id}
-              style={{ '--swatch': swatch } as CSSProperties}
-              onClick={() => selectAccent(id)}
-            >
-              {accent === id && <Check size={12} strokeWidth={3} />}
-            </button>
-          ))}
+        <div className="settings-row">
+          <span><strong>{t('强调色')}</strong><small>{t('按钮、选中项与高亮状态使用的主题色')}</small></span>
+          <Segmented<AccentColor>
+            aria-label={t('强调色')}
+            value={accent}
+            options={ACCENT_OPTIONS.map(({ id, label, swatch }) => ({ value: id, label: t(label), icon: <span className="studio-accent-dot" style={{ backgroundColor: swatch }} /> }))}
+            onChange={selectAccent}
+          />
         </div>
-      </div>
-      <div className="settings-row">
-        <span>
-          <strong>侧边栏密度</strong>
-          <small>紧凑模式可以在模型列表中显示更多条目</small>
-        </span>
-        <div className="settings-segmented" aria-label="侧边栏密度">
-          {SIDEBAR_DENSITY_OPTIONS.map(({ id, label }) => (
-            <button
-              className={sidebarDensity === id ? 'active' : ''}
-              type="button"
-              key={id}
-              aria-pressed={sidebarDensity === id}
-              onClick={() => selectSidebarDensity(id)}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="settings-row">
+          <span><strong>{t('侧边栏密度')}</strong><small>{t('紧凑模式可以在模型列表中显示更多条目')}</small></span>
+          <Segmented<SidebarDensity>
+            aria-label={t('侧边栏密度')}
+            value={sidebarDensity}
+            options={SIDEBAR_DENSITY_OPTIONS.map(({ id, label }) => ({ value: id, label: t(label) }))}
+            onChange={selectSidebarDensity}
+          />
         </div>
-      </div>
-      </div>
-      </>
+      </Card>
     ),
     storage: (
-      <>
-        <div className="settings-card">
+      <Card size="small" className="studio-settings-card">
         <div className="settings-row">
-          <span>
-            <strong>模型与数据目录</strong>
-            <small>
-              {dataDirectory === null
-                ? '正在读取目录位置…'
-                : dataDirectory || '仅桌面版可查看数据目录'}
-            </small>
-          </span>
-          <button
-            className="settings-update-action"
-            type="button"
-            disabled={!dataDirectory}
-            onClick={() => void revealDataDirectory()}
-          >
-            在访达中显示
-          </button>
+          <span><strong>{t('模型与数据目录')}</strong><small>{dataDirectory === null ? t('正在读取目录位置…') : dataDirectory || t('仅桌面版可查看数据目录')}</small></span>
+          <Button disabled={!dataDirectory} onClick={() => void revealDataDirectory()}>{t('在访达中显示')}</Button>
         </div>
         <div className="settings-row">
-          <span>
-            <strong>下载缓存</strong>
-            <small>已完成的模型安装包会保留在本地，可手动清理以释放空间</small>
-          </span>
-          <button
-            className="settings-update-action"
-            type="button"
-            disabled={cleaningCache || !isTauriRuntime()}
-            onClick={() => void cleanDownloadCache()}
-          >
-            {cleaningCache ? (
-              <LoaderCircle className="model-spin" size={13} />
-            ) : null}
-            清理缓存
-          </button>
+          <span><strong>{t('下载缓存')}</strong><small>{t('已完成的模型安装包会保留在本地，可手动清理以释放空间')}</small></span>
+          <Button loading={cleaningCache} disabled={!isTauriRuntime()} onClick={() => void cleanDownloadCache()}>{t('清理缓存')}</Button>
         </div>
-        </div>
-      </>
+      </Card>
     ),
   }
   const activeSettingsSection =
@@ -2361,6 +2268,8 @@ function App() {
     { label: '全部' }
 
   return (
+    <UiProvider themeMode={resolvedTheme} accent={accent} locale={locale}>
+    {modalContextHolder}
     <div
       className={`app-shell model-shell${usesOverlayTitlebar ? ' native-titlebar-enabled' : ''} shell-page-${shellPage}`}
       data-theme={resolvedTheme}
@@ -2381,94 +2290,112 @@ function App() {
       <aside
         className={`app-sidebar model-sidebar${sidebarOpen ? ' open' : ''}`}
       >
-        <div className="activity-rail-title-spacer" data-tauri-drag-region />
+        <div className="studio-brand" data-tauri-drag-region>
+          <span className="studio-brand-mark" aria-hidden="true"><img src={appLogo} alt="" draggable={false} /></span>
+          <span><strong>QwenAudio</strong><small>{t('声音创作工作台')}</small></span>
+        </div>
+        <div className="sidebar-scroll">
+        <nav className="studio-navigation" aria-label={t('主导航')}>
+          {([
+            { key: 'home', label: t("任务首页"), Icon: House, onClick: () => { setTaskQuery(''); openShellPage('home') } },
+            { key: 'workspace', label: t("工作空间"), Icon: PanelsTopLeft, onClick: () => { setShellPage('workspace'); setSidebarOpen(false) } },
+            { key: 'extensions', label: t("模型商店"), Icon: ShoppingBag, ref: extensionsTriggerRef, onClick: openExtensions },
+            { key: 'agent-catalog', label: t("Agent 目录"), Icon: Bot, ref: agentCatalogTriggerRef, onClick: openAgentCatalog },
+          ] as const).map(({ key, label, Icon, onClick, ...item }) => {
+            const active = shellPage === key && key !== 'workspace'
+            return <Button
+              key={key}
+              ref={'ref' in item ? item.ref : undefined}
+              type="text"
+              className={`studio-nav-item${active ? ' active' : ''}`}
+              aria-current={active ? 'page' : undefined}
+              icon={<Icon size={16} strokeWidth={1.8} />}
+              onClick={onClick}
+            >{t(label)}</Button>
+          })}
+        </nav>
 
-        {shellPage !== 'workspace' && (
+        {shellPage !== 'workspace' && shellPage !== 'home' && (
           <div className="sidebar-page-nav">
-            <button
-              className="sidebar-back-button"
-              type="button"
-              autoFocus
-              onClick={leaveShellPage}
-            >
-              <ArrowLeft size={15} />
-              <span>返回</span>
-            </button>
+            <Button className="sidebar-back-button" type="text" autoFocus icon={<ArrowLeft size={15} />} onClick={leaveShellPage}>{t('返回')}</Button>
             {shellPage === 'agent-catalog' ? (
-              <nav className="sidebar-page-nav-body settings-nav" aria-label="Agent 分类">
-                {[['all', '全部'], ...[...new Set(agentCatalog.map((agent) => agent.category))].sort().map((category) => [category, category])].map(([id, label]) => {
-                  const selected = agentCategory === id
-                  const expanded = expandedAgentCategory === id
-                  const children: string[] = []
-                  return <div key={id}>
-                    <button className={selected ? 'active' : ''} aria-expanded={id === 'all' ? undefined : expanded} onClick={() => { setExpandedAgentCategory(current => id === 'all' || current === id ? null : id); setAgentCategory(id); setAgentSecondary('all') }} aria-current={selected && agentSecondary === 'all' ? 'page' : undefined}><span aria-hidden="true">{id === 'all' ? '' : expanded ? '⌄' : '›'}</span><span>{label}</span></button>
-                    {expanded && id !== 'all' && <div className="taxonomy-secondary-group">{children.map(child => <button key={child} className={agentSecondary === child ? 'active' : ''} aria-current={agentSecondary === child ? 'page' : undefined} onClick={() => setAgentSecondary(child)}>{child}</button>)}</div>}
-                  </div>
-                })}
+              <nav className="sidebar-page-nav-body" aria-label={t('Agent 分类')}>
+                <Menu
+                  className="studio-section-menu"
+                  mode="inline"
+                  selectedKeys={[agentCategory]}
+                  onClick={({ key }) => { setAgentCategory(key); setAgentSecondary('all') }}
+                  items={[
+                    { key: 'all', label: t('全部') },
+                    ...[...new Set(agentCatalog.map((agent) => agent.category))].sort().map((category) => ({ key: category, label: t(category) })),
+                  ]}
+                />
               </nav>
             ) : shellPage === 'settings' ? (
-              <nav
-                className="sidebar-page-nav-body settings-nav"
-                aria-label="设置分类"
-              >
-                <button
-                  className={settingsSection === 'all' ? 'active' : ''}
-                  type="button"
-                  aria-current={settingsSection === 'all' ? 'page' : undefined}
-                  onClick={() => setSettingsSection('all')}
-                >
-                  <span>全部</span>
-                </button>
-                {SETTINGS_SECTIONS.map(({ id, label, Icon }) => (
-                  <button
-                    key={id}
-                    className={settingsSection === id ? 'active' : ''}
-                    type="button"
-                    aria-current={settingsSection === id ? 'page' : undefined}
-                    onClick={() => setSettingsSection(id)}
-                  >
-                    <Icon size={15} />
-                    <span>{label}</span>
-                  </button>
-                ))}
+              <nav className="sidebar-page-nav-body" aria-label={t('设置分类')}>
+                <Menu
+                  className="studio-section-menu"
+                  mode="inline"
+                  selectedKeys={[settingsSection]}
+                  onClick={({ key }) => setSettingsSection(key as SettingsSection | 'all')}
+                  items={[
+                    { key: 'all', label: t('全部') },
+                    ...SETTINGS_SECTIONS.map(({ id, label, Icon }) => ({ key: id, label: t(label), icon: <Icon size={15} /> })),
+                  ]}
+                />
               </nav>
             ) : null}
           </div>
         )}
 
 
-        {shellPage === 'workspace' && (
-        <nav className="installed-models" aria-label="已安装 Agents">
-          {sidebarAgentGroups.map((group) => {
+        {(shellPage === 'workspace' || shellPage === 'home') && (
+        <nav className="installed-models" aria-label={t('已安装 Agents')}>
+          {sidebarAgentGroups.filter((group) => group.models.length + group.agents.length > 0).map((group) => {
             const models = group.models
             const collapsed = collapsedSidebarGroups.has(group.id)
             return (
               <section
                 className="sidebar-model-group"
                 key={group.id}
-                aria-label={group.label}
+                aria-label={t(group.label)}
               >
-                <button
+                <Button
                   className="sidebar-model-group-label"
-                  type="button"
+                  type="text"
                   aria-expanded={!collapsed}
                   onClick={() => toggleSidebarGroup(group.id)}
                 >
-                  <span>{group.label}</span>
-                  <span className="sidebar-group-count">{models.length + group.agents.length}</span>
-                </button>
+                  <span>{modelDirectionLabel(group.label)}</span>
+                  <ChevronDown className="sidebar-group-chevron" size={13} />
+                </Button>
                 {!collapsed && (
                   <div className="sidebar-model-group-items">
                     {models.map(renderPluginSidebarEntry)}
-                    {group.agents.map(agent => <div key={agent.id} className="installed-model-entry python-agent-entry">
-                      <button className={`installed-model-button${activePythonAgent === agent.id ? ' active' : ''}`} title={agent.error ?? agent.title} disabled={agent.status === 'installing' || agent.status === 'uninstalling'} aria-current={activePythonAgent === agent.id ? 'page' : undefined} onClick={() => { if (agent.status === 'error') { openAgentCatalog(); return }; setSelectedPythonAgent(agent.id); setView('workspace'); setWorkflowSelected(false) }}><span className="activity-model-name"><span className="activity-model-name-text">{agent.title}</span></span></button>
-                      <span className="python-agent-action">{agent.status === 'installing' ? <span className="python-agent-progress" title="安装中"><LoaderCircle size={14} className="model-spin" /><span className="agent-install-label">安装中</span></span> : agent.status === 'error' ? <span className="agent-install-label" title={agent.error}>安装失败</span> : <button className="installed-model-pin" aria-label={`卸载 ${agent.title}`} title="卸载" disabled={agent.status === 'uninstalling'} onClick={() => {
-                        void uninstallAgentUi(agent.id).then(() => {
-                          if (selectedPythonAgent === agent.id) setSelectedPythonAgent(null)
-                          notify(`${agent.title} 已卸载`)
-                        }).catch(error => notify(`卸载失败：${String(error)}`))
-                      }}>{agent.status === 'uninstalling' ? <LoaderCircle size={14} className="model-spin" /> : <Trash2 size={14} />}</button>}</span>
-                    </div>)}
+                    {group.agents.map((agent) => {
+                      const active = shellPage === 'workspace' && activePythonAgent === agent.id
+                      const busy = agent.status === 'installing' || agent.status === 'uninstalling'
+                      return <div key={agent.id} className="installed-model-entry python-agent-entry">
+                        <Button
+                          type="text"
+                          className={`installed-model-button${active ? ' active' : ''}`}
+                          title={agent.error ?? agent.title}
+                          disabled={busy}
+                          aria-current={active ? 'page' : undefined}
+                          onClick={() => {
+                            if (agent.status === 'error') { openAgentCatalog(); return }
+                            setSelectedPythonAgent(agent.id); setShellPage('workspace'); setSidebarOpen(false); setView('workspace'); setWorkflowSelected(false)
+                          }}
+                        ><span className="activity-model-name"><span className="activity-model-name-text">{agent.title}</span></span></Button>
+                        <span className="python-agent-action">
+                          {agent.status === 'installing'
+                            ? <span className="python-agent-progress" title={t('安装中')}><Spin size="small" /><span className="agent-install-label">{t('安装中')}</span></span>
+                            : agent.status === 'error'
+                              ? <span className="agent-install-label" title={agent.error}>{t('安装失败')}</span>
+                              : <Button type="text" danger size="small" className="installed-model-remove" aria-label={t('卸载 {0}', [agent.title])} title={t('卸载')} disabled={busy || !isTauriRuntime()} loading={agent.status === 'uninstalling'} icon={<Trash size={15} strokeWidth={1.8} />} onClick={() => void removePythonAgent(agent.id)} />}
+                        </span>
+                      </div>
+                    })}
                   </div>
                 )}
               </section>
@@ -2476,87 +2403,63 @@ function App() {
           })}
         </nav>
         )}
+        </div>
 
-        {shellPage === 'workspace' && <div className="sidebar-spacer" />}
-
-        <nav className="sidebar-dock" aria-label="资源与设置">
-          <button
-            ref={extensionsTriggerRef}
-            className={`sidebar-dock-button${shellPage === 'extensions' ? ' active' : ''}`}
-            type="button"
-            aria-label="模型商店"
-            aria-pressed={shellPage === 'extensions'}
-            data-tooltip="模型商店"
-            onClick={shellPage === 'extensions' ? leaveShellPage : openExtensions}
-          >
-            <ShoppingBag size={18} />
-          </button>
-          <button
-            ref={agentCatalogTriggerRef}
-            className={`sidebar-dock-button${shellPage === 'agent-catalog' ? ' active' : ''}`}
-            type="button"
-            aria-label="Agents"
-            aria-pressed={shellPage === 'agent-catalog'}
-            data-tooltip="Agents"
-            onClick={shellPage === 'agent-catalog' ? leaveShellPage : openAgentCatalog}
-          >
-            <Bot size={18} />
-          </button>
-          <button
+        <nav className="sidebar-dock" aria-label={t('资源与设置')}>
+          <Button
             ref={settingsTriggerRef}
-            className={`sidebar-dock-button${shellPage === 'settings' ? ' active' : ''}`}
-            type="button"
-            aria-label="设置"
+            className={`sidebar-dock-button studio-settings-trigger${shellPage === 'settings' ? ' active' : ''}`}
+            type="text"
+            aria-label={t('设置')}
             aria-pressed={shellPage === 'settings'}
-            data-tooltip="设置"
+            icon={<Settings size={18} />}
             onClick={shellPage === 'settings' ? leaveShellPage : openSettings}
-          >
-            <Settings size={18} />
-          </button>
+          >{t('设置')}</Button>
           {WORKFLOWS_ENABLED && (
-            <button
+            <Button
               className={`sidebar-dock-button${
                 shellPage === 'workspace' && view === 'workflows' ? ' active' : ''
               }`}
-              type="button"
-              aria-label="流程编排"
-              data-tooltip="流程编排"
+              type="text"
+              aria-label={t('流程编排')}
+              title={t('流程编排')}
               onClick={() => {
                 setEditingWorkflowId(null)
                 changeView('workflows')
               }}
             >
               <GitBranch size={18} />
-            </button>
+            </Button>
           )}
           {(appUpdate.status === 'available' ||
             appUpdate.status === 'downloading' ||
             appUpdate.status === 'downloaded' ||
             appUpdate.status === 'installing') && (
-            <button
+            <Button
               className={`sidebar-dock-button sidebar-update-icon${
                 appUpdate.status === 'downloading' ? ' downloading' : ''
               }`}
-              type="button"
-              data-tooltip={
+              type="text"
+              loading={appUpdate.status === 'downloading' || appUpdate.status === 'installing'}
+              title={
                 appUpdate.status === 'downloading'
                   ? appUpdate.progress === undefined
-                    ? '正在下载安装包'
-                    : `正在下载 ${Math.round(appUpdate.progress)}%`
+                    ? t("正在下载安装包")
+                    : t("正在下载 {0}%", [Math.round(appUpdate.progress)])
                   : appUpdate.status === 'installing'
-                    ? '正在安装更新'
+                    ? t("正在安装更新")
                     : appUpdate.status === 'downloaded'
-                      ? `重启安装 ${appUpdate.update?.version ?? ''}`
-                      : `后台下载更新 ${appUpdate.update?.version ?? ''}`
+                      ? t("重启安装 {0}", [appUpdate.update?.version ?? ''])
+                      : t("后台下载更新 {0}", [appUpdate.update?.version ?? ''])
               }
               aria-label={
                 appUpdate.status === 'downloading'
-                  ? '正在下载安装包'
+                  ? t("正在下载安装包")
                   : appUpdate.status === 'installing'
-                    ? '正在安装更新'
+                    ? t("正在安装更新")
                     : appUpdate.status === 'downloaded'
-                      ? '重启安装新版本'
-                      : '下载新版本'
+                      ? t("重启安装新版本")
+                      : t("下载新版本")
               }
               disabled={
                 appUpdate.status === 'downloading' ||
@@ -2564,20 +2467,15 @@ function App() {
               }
               onClick={applyApplicationUpdate}
             >
-              {appUpdate.status === 'downloading' ||
-              appUpdate.status === 'installing' ? (
-                <LoaderCircle className="model-spin" size={16} />
-              ) : (
-                <Download size={16} strokeWidth={2.2} />
-              )}
-            </button>
+              {appUpdate.status !== 'downloading' && appUpdate.status !== 'installing' && <Download size={16} strokeWidth={2.2} />}
+            </Button>
           )}
         </nav>
         <div
           className="sidebar-resize-handle"
           role="separator"
           tabIndex={0}
-          aria-label="调整左侧栏宽度"
+          aria-label={t('调整左侧栏宽度')}
           aria-orientation="vertical"
           aria-valuemin={MIN_SIDEBAR_WIDTH}
           aria-valuemax={responsiveSidebarMaxWidth}
@@ -2608,40 +2506,45 @@ function App() {
       </aside>
 
       {sidebarOpen && (
-        <button
+        <Button
           className="sidebar-scrim"
-          type="button"
-          aria-label="关闭导航"
+          type="text"
+          aria-label={t('关闭导航')}
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       <div className="app-frame model-app-frame">
         <header className="topbar model-topbar" data-tauri-drag-region>
-          <button
+          <Button
             className="mobile-menu-button"
-            type="button"
-            aria-label="打开导航"
+            type="text"
+            aria-label={t('打开导航')}
+            icon={<MenuIcon size={19} />}
             onClick={() => setSidebarOpen(true)}
-          >
-            <Menu size={19} />
-          </button>
+          />
           <div className="topbar-title">
             <span>
-              {shellPage === 'extensions'
-                ? '模型商店'
+              {shellPage === 'home'
+                ? t('任务首页')
+                : shellPage === 'extensions'
+                ? t('模型商店')
                 : shellPage === 'agent-catalog'
-                  ? 'Agents'
+                  ? t('Agent 目录')
                 : shellPage === 'settings'
-                    ? `设置 · ${activeSettingsSection.label}`
+                    ? `${t('设置')} · ${t(activeSettingsSection.label)}`
                     : view === 'workspace'
                 ? WORKFLOWS_ENABLED && workflowSelected
                   ? workflows.find(
                       (workflow) => workflow.id === selectedWorkflowId,
-                    )?.name ?? '虚拟模型'
+                    )?.name ?? t('虚拟模型')
                   : pythonAgents.find(agent => agent.id === activePythonAgent)?.title ?? selectedPlugin.name
-                : '流程编排'}
+                : t('流程编排')}
             </span>
+          </div>
+          <div className="studio-topbar-actions">
+            <Button type="text" className="studio-theme-button" icon={resolvedTheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />} onClick={() => selectTheme(resolvedTheme === 'dark' ? 'light' : 'dark')} aria-label={t(resolvedTheme === 'dark' ? '切换浅色主题' : '切换深色主题')} title={t(resolvedTheme === 'dark' ? '切换浅色主题' : '切换深色主题')} />
+            <Input className="studio-search" type="search" prefix={<Search size={15} />} aria-label={t('搜索任务')} placeholder={t('搜索任务…')} value={taskQuery} onChange={event => { setTaskQuery(event.target.value); setShellPage('home') }} />
           </div>
         </header>
 
@@ -2650,11 +2553,14 @@ function App() {
         >
           <Suspense
             fallback={
-              <div className="app-view-loading" aria-label="正在加载">
-                <LoaderCircle className="model-spin" size={19} />
+              <div className="app-view-loading" aria-label={t('正在加载')}>
+                <Spin />
               </div>
             }
           >
+          {shellPage === 'home' && (
+            <HomeView models={orderedRunnablePlugins} agents={pythonAgents} runs={runs} query={taskQuery} desktop={isTauriRuntime()} onTask={launchTask} onRun={openRecentRun} onModel={selectPlugin} onOpenModels={openExtensions} onOpenAgents={openAgentCatalog} />
+          )}
           {shellPage === 'extensions' && (
             <ExtensionModelStoreView
               catalogKind="models"
@@ -2685,8 +2591,8 @@ function App() {
               refreshing={agentCatalogRefreshing}
               error={agentCatalogError}
               onRefresh={() => { void refreshAgentCatalog() }}
-              onInstall={(id, update) => { void installAgentUi(id, update).catch((error) => notify(`安装失败：${String(error)}`)) }}
-              onUninstall={(id) => { void uninstallAgentUi(id).catch((error) => notify(`卸载失败：${String(error)}`)) }}
+              onInstall={(id, update) => { void installAgentUi(id, update).catch((error) => notify(t("安装失败：{0}", [String(error)]))) }}
+              onUninstall={(id) => { void removePythonAgent(id) }}
             />
           )}
           {shellPage === 'settings' && (
@@ -2695,12 +2601,14 @@ function App() {
               aria-labelledby="settings-title"
             >
               <header className="settings-overview-heading">
-                <h1 id="settings-title">设置</h1>
+                <span className="studio-eyebrow">PREFERENCES</span>
+                <h1 id="settings-title">{t('你的工作台，你的习惯。')}</h1>
+                <p>{t('管理外观、存储和云端服务，不影响已有作品。')}</p>
               </header>
               {SETTINGS_SECTIONS.map(({ id, label }) => (
                 <section key={id} className="settings-category" hidden={settingsSection !== 'all' && settingsSection !== id} aria-labelledby={`settings-heading-${id}`}>
                   <header className="settings-page-heading">
-                    <h2 id={`settings-heading-${id}`}>{label}</h2>
+                    <h2 id={`settings-heading-${id}`}>{t(label)}</h2>
                   </header>
                   {settingsRows[id]}
                 </section>
@@ -2708,7 +2616,7 @@ function App() {
             </section>
           )}
           {shellPage === 'workspace' && view === 'workspace' && (
-            activePythonAgent ? <PythonAgentWorkspace key={activePythonAgent} id={activePythonAgent} title={pythonAgents.find(agent => agent.id === activePythonAgent)?.title ?? activePythonAgent} /> : WORKFLOWS_ENABLED && workflowSelected && selectedWorkflowId ? (
+            activePythonAgent ? <PythonAgentWorkspace key={activePythonAgent} id={activePythonAgent} title={pythonAgents.find(agent => agent.id === activePythonAgent)?.title ?? activePythonAgent} theme={resolvedTheme} accent={accent} /> : WORKFLOWS_ENABLED && workflowSelected && selectedWorkflowId ? (
               <WorkflowChatView
                 workflowId={selectedWorkflowId}
                 turns={workflowTurns[selectedWorkflowId] ?? []}
@@ -2723,6 +2631,8 @@ function App() {
             ) : (
               <ModelWorkspaceView
                 plugin={selectedPlugin}
+                requestedRunId={requestedRunId}
+                onRunOpened={() => setRequestedRunId(null)}
                 plugins={plugins}
                 modelBindings={modelBindings}
                 catalog={catalog}
@@ -2761,23 +2671,10 @@ function App() {
       </div>
 
       {toast && (
-        <div className="toast" role="status">
-          <span className="toast-mark">
-            <AudioLines size={15} />
-          </span>
-          {toast}
-          <button
-            type="button"
-            aria-label="关闭通知"
-            onClick={() => setToast(null)}
-          >
-            <X size={14} />
-          </button>
-        </div>
+        <Alert className="studio-notification" role="status" type="info" showIcon title={toast} closable={{ 'aria-label': t('关闭通知') }} onClose={() => setToast(null)} />
       )}
-
-
     </div>
+    </UiProvider>
   )
 }
 

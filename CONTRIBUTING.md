@@ -65,10 +65,11 @@ credentials. See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## Sidebar presentation
 
-Keep full model names and taxonomy labels (such as `Audio-to-Text`) in the
-sidebar. The default width is 260px; saved user widths take precedence. Model
-rows use 30px height, or 26px in compact mode. Bottom utility buttons remain
-icon-only with hover labels.
+Keep full model names in the sidebar and localize category display labels while
+preserving their taxonomy IDs. Group and model labels share a 13px size; group
+weight and model indentation establish hierarchy. Hide empty pinned groups.
+The default width is 260px; saved user widths take precedence. Keep navigation
+and settings discoverable with visible labels and tooltips for row actions.
 
 ## macOS window lifecycle
 
@@ -104,7 +105,7 @@ Use `t('中文文案')` from `src/i18n` for UI messages and add the English text
 `t('版本 {0} 已可用', [version])`. Components displaying translations subscribe
 with `useLocale()`. Module-level display metadata uses getters so labels do not
 freeze at the language selected during import. Keep identifiers, model names,
-model-input language values, taxonomy labels such as `Audio-to-Text`, user text,
+model-input language values, taxonomy identifiers such as `Audio-to-Text`, user text,
 and model outputs unchanged. Bundled model notes have matching English files under `src/content/model-notes/en`.
 Imported project documents and external error details retain
 their source language unless an explicit translation is available.

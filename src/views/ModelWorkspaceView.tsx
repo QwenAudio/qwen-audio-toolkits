@@ -31,6 +31,23 @@ import {
   WandSparkles,
   X,
 } from 'lucide-react'
+import {
+  Alert,
+  Button,
+  Drawer,
+  Input,
+  InputNumber,
+  Modal,
+  Popover,
+  Progress,
+  Radio,
+  Segmented,
+  Select,
+  Switch,
+  Tabs,
+  Tag,
+} from 'antd'
+import { t, useLocale, formatUiTime } from '../i18n'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { InlineAudioPlayer } from '../components/InlineAudioPlayer'
@@ -124,6 +141,8 @@ type RunOutput =
 
 interface ModelWorkspaceViewProps {
   plugin: ModelPlugin
+  requestedRunId?: string | null
+  onRunOpened?: () => void
   plugins: ModelPlugin[]
   modelBindings: ModelDependencyBindings
   catalog: HarnessCatalog | null
@@ -185,10 +204,6 @@ const statusLabels: Record<HarnessRun['status'], string> = {
   failed: '运行失败',
   canceled: '已取消',
 }
-const CREATED_AT_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
-  hour: '2-digit',
-  minute: '2-digit',
-})
 const MAX_WORKSPACE_PREVIEW_CACHE = 32
 
 function conversationRunError(
@@ -202,7 +217,7 @@ function conversationRunError(
 }
 
 function capabilityLabel(capability: HarnessCapabilityId): string {
-  return capabilityDefinition(capability).label
+  return t(capabilityDefinition(capability).label)
 }
 
 function capabilityIcon(capability: HarnessCapabilityId) {
@@ -244,7 +259,7 @@ function isAsrOutput(output: RunOutput): output is AsrTranscriptionResult {
 }
 
 function formatCreatedAt(timestamp: number): string {
-  return CREATED_AT_FORMATTER.format(new Date(timestamp))
+  return formatUiTime(timestamp)
 }
 
 function withBoundedEntry<T>(
@@ -289,8 +304,8 @@ function withBoundedAttachment(
 }
 
 function genericOutputPreview(output: RunOutput): string {
-  if (isAsrOutput(output)) return output.text || '未识别到有效语音'
-  if (isVadOutput(output)) return `检测到 ${output.segments.length} 个语音片段`
+  if (isAsrOutput(output)) return output.text || t("未识别到有效语音")
+  if (isVadOutput(output)) return t("检测到 {0} 个语音片段", [output.segments.length])
   if (isTextOutput(output)) return output.text
   if ('tags' in output && Array.isArray(output.tags)) {
     return output.tags
@@ -300,28 +315,28 @@ function genericOutputPreview(output: RunOutput): string {
       .join(' · ')
   }
   if ('detected' in output && typeof output.detected === 'boolean') {
-    return output.detected ? '检测到关键词' : '未检测到关键词'
+    return output.detected ? t("检测到关键词") : t("未检测到关键词")
   }
   if ('language' in output && typeof output.language === 'string') {
-    return `识别语言：${output.language}`
+    return t("识别语言：{0}", [output.language])
   }
   if (
     'cosineSimilarity' in output &&
     typeof output.cosineSimilarity === 'number'
   ) {
     const similarity = Math.max(-1, Math.min(1, output.cosineSimilarity))
-    return `声纹余弦相似度 ${similarity.toFixed(3)} · ${output.sameSpeaker === true ? '可能为同一说话人' : '声纹差异较大'}`
+    return t("声纹余弦相似度 {0} · {1}", [similarity.toFixed(3), output.sameSpeaker === true ? t("可能为同一说话人") : t("声纹差异较大")])
   }
   if ('dimension' in output && typeof output.dimension === 'number') {
-    return `${output.dimension} 维声纹已生成`
+    return t("{0} 维声纹已生成", [output.dimension])
   }
   if ('speakerCount' in output && typeof output.speakerCount === 'number') {
-    return `检测到 ${output.speakerCount} 位说话人`
+    return t("检测到 {0} 位说话人", [output.speakerCount])
   }
   if ('tracks' in output && Array.isArray(output.tracks)) {
-    return `已生成 ${output.tracks.length} 条音轨`
+    return t("已生成 {0} 条音轨", [output.tracks.length])
   }
-  return '查看结果'
+  return t("查看结果")
 }
 
 function RuntimeInfo({
@@ -333,6 +348,7 @@ function RuntimeInfo({
   fallbackEngine?: string
   automaticSegmentation?: { engine: string; segmentCount: number }
 }) {
+  useLocale()
   const engine =
     typeof output.engine === 'string'
       ? output.engine
@@ -349,21 +365,20 @@ function RuntimeInfo({
     <dl className="detail-runtime-facts">
       {engine && (
         <div>
-          <dt>{typeof output.model === 'string' ? '模型' : '引擎'}</dt>
+          <dt>{typeof output.model === 'string' ? t("模型") : t("引擎")}</dt>
           <dd>{engine}</dd>
         </div>
       )}
       {automaticSegmentation && (
         <div>
-          <dt>自动分段</dt>
+          <dt>{t("自动分段")}</dt>
           <dd>
-            {automaticSegmentation.engine} · {automaticSegmentation.segmentCount} 段
-          </dd>
+            {automaticSegmentation.engine} · {automaticSegmentation.segmentCount} {t("段")}</dd>
         </div>
       )}
       {inferenceSeconds !== null && (
         <div>
-          <dt>推理耗时</dt>
+          <dt>{t("推理耗时")}</dt>
           <dd>{inferenceSeconds.toFixed(2)} s</dd>
         </div>
       )}
@@ -375,19 +390,19 @@ function RuntimeInfo({
       )}
       {typeof output.threshold === 'number' && (
         <div>
-          <dt>阈值</dt>
+          <dt>{t("阈值")}</dt>
           <dd>{output.threshold.toFixed(2)}</dd>
         </div>
       )}
       {typeof output.inputTokens === 'number' && (
         <div>
-          <dt>输入 Tokens</dt>
+          <dt>{t("输入 Tokens")}</dt>
           <dd>{output.inputTokens}</dd>
         </div>
       )}
       {typeof output.outputTokens === 'number' && (
         <div>
-          <dt>输出 Tokens</dt>
+          <dt>{t("输出 Tokens")}</dt>
           <dd>{output.outputTokens}</dd>
         </div>
       )}
@@ -402,6 +417,7 @@ function DependencyResultDetail({
   execution: HarnessExecution<RunOutput>
   onSeek?: (seconds: number) => void
 }) {
+  useLocale()
   const { run, output } = execution
   const modelName = run.providerName || run.modelId || '辅助模型'
   return (
@@ -418,14 +434,14 @@ function DependencyResultDetail({
       {isVadOutput(output) ? (
         <>
           <div className="detail-dependency-summary">
-            <strong>{output.segments.length} 个语音片段</strong>
-            <span>语音 {formatTime(output.speechSeconds, true)}</span>
+            <strong>{output.segments.length} {t("个语音片段")}</strong>
+            <span>{t("语音")}{formatTime(output.speechSeconds, true)}</span>
           </div>
           <div className="detail-dependency-segments">
             {output.segments.map((segment, index) => (
-              <button
+              <Button size="small"
                 key={segment.id}
-                type="button"
+                type="text"
                 onClick={() => onSeek?.(segment.start)}
               >
                 <span>{index + 1}</span>
@@ -433,13 +449,13 @@ function DependencyResultDetail({
                   {formatTime(segment.start, true)}–
                   {formatTime(segment.end, true)}
                 </time>
-              </button>
+              </Button>
             ))}
           </div>
         </>
       ) : isAsrOutput(output) ? (
         <p className="detail-dependency-text">
-          {output.text || '未识别到有效语音'}
+          {output.text || t("未识别到有效语音")}
         </p>
       ) : isTextOutput(output) ? (
         <p className="detail-dependency-text">{output.text}</p>
@@ -457,22 +473,19 @@ function AdvancedResultDetail({
   output: Record<string, unknown>
   onSeek?: (seconds: number) => void
 }) {
+  useLocale()
   const normalized = normalizeHarnessResult(output)
   if (Array.isArray(output.tags)) {
     const tags = output.tags
       .map((item) => item as { label?: string; probability?: number })
       .filter((tag) => tag.label)
       .sort((left, right) => (right.probability ?? 0) - (left.probability ?? 0))
-    const highestProbability = Math.max(
-      0.01,
-      ...tags.map((tag) => tag.probability ?? 0),
-    )
     return (
       <section className="audio-tagging-result">
         <header>
           <div>
-            <strong>{tags[0]?.label ?? '未识别到音频事件'}</strong>
-            <span>最可能的声音</span>
+            <strong>{tags[0]?.label ?? t("未识别到音频事件")}</strong>
+            <span>{t("最可能的声音")}</span>
           </div>
           <b>{Math.round((tags[0]?.probability ?? 0) * 100)}%</b>
         </header>
@@ -482,16 +495,12 @@ function AdvancedResultDetail({
             return (
               <div key={`${tag.label}-${index}`}>
                 <span>{tag.label}</span>
-                <i>
-                  <b
-                    style={{
-                      width: `${Math.max(
-                        2,
-                        (probability / highestProbability) * 100,
-                      )}%`,
-                    }}
-                  />
-                </i>
+                <Progress
+                  percent={Math.round(probability * 100)}
+                  showInfo={false}
+                  size="small"
+                  aria-label={tag.label}
+                />
                 <em>{Math.round(probability * 100)}%</em>
               </div>
             )
@@ -503,12 +512,12 @@ function AdvancedResultDetail({
   if (typeof output.detected === 'boolean') {
     return (
       <div className="advanced-result-status">
-        <strong>{output.detected ? '检测到关键词' : '未检测到关键词'}</strong>
+        <strong>{output.detected ? t("检测到关键词") : t("未检测到关键词")}</strong>
         {normalized.segments.map((segment) => (
-          <button
+          <Button size="small"
             className="advanced-result-list advanced-result-segment-row"
             key={segment.id}
-            type="button"
+            type="text"
             onClick={() => onSeek?.(segment.start)}
           >
             <strong>{segment.label}</strong>
@@ -516,7 +525,7 @@ function AdvancedResultDetail({
               {formatTime(segment.start, true)}–
               {formatTime(segment.end, true)}
             </time>
-          </button>
+          </Button>
         ))}
       </div>
     )
@@ -529,7 +538,7 @@ function AdvancedResultDetail({
       <div className="advanced-text-result">
         <p>{output.text}</p>
         {typeof output.originalText === 'string' && (
-          <small>原文：{output.originalText}</small>
+          <small>{t("原文：")}{output.originalText}</small>
         )}
       </div>
     )
@@ -550,7 +559,7 @@ function AdvancedResultDetail({
           <Fingerprint size={24} />
           <div>
             <strong>{similarity.toFixed(3)}</strong>
-            <span>余弦相似度</span>
+            <span>{t("余弦相似度")}</span>
           </div>
         </div>
         <div className="speaker-similarity-meter" aria-hidden="true">
@@ -559,11 +568,10 @@ function AdvancedResultDetail({
         </div>
         <div className="speaker-comparison-verdict">
           <strong>
-            {sameSpeaker ? '可能为同一说话人' : '声纹差异较大'}
+            {sameSpeaker ? t("可能为同一说话人") : t("声纹差异较大")}
           </strong>
           <span>
-            参考阈值 {threshold.toFixed(2)} · 结果会受录音时长、噪声和设备影响
-          </span>
+            {t("参考阈值")}{threshold.toFixed(2)} {t("· 结果会受录音时长、噪声和设备影响")}</span>
         </div>
       </section>
     )
@@ -571,8 +579,8 @@ function AdvancedResultDetail({
   if (typeof output.dimension === 'number') {
     return (
       <div className="advanced-result-status">
-        <strong>{output.dimension} 维声纹已生成</strong>
-        <small>可保存到声纹库用于识别与聚类</small>
+        <strong>{output.dimension} {t("维声纹已生成")}</strong>
+        <small>{t("可保存到声纹库用于识别与聚类")}</small>
       </div>
     )
   }
@@ -581,20 +589,20 @@ function AdvancedResultDetail({
     return (
       <div className="vad-result-detail">
         <div className="transcript-result-summary">
-          <strong>{output.speakerCount} 位说话人</strong>
-          <span>{segments.length} 个片段</span>
+          <strong>{output.speakerCount} {t("位说话人")}</strong>
+          <span>{segments.length} {t("个片段")}</span>
         </div>
         <section className="vad-detail-section">
           <header>
-            <strong>说话片段</strong>
+            <strong>{t("说话片段")}</strong>
             <span>{segments.length} SEGMENTS</span>
           </header>
           <div className="transcript-result-segments vad-segment-list">
             {segments.map((segment) => (
-              <button
+              <Button size="small"
                 className="speaker-segment-row"
                 key={segment.id}
-                type="button"
+                type="text"
                 onClick={() => onSeek?.(segment.start)}
               >
                 <strong>{segment.label}</strong>
@@ -605,7 +613,7 @@ function AdvancedResultDetail({
                 <small>
                   {formatTime(Math.max(0, segment.end - segment.start), true)}
                 </small>
-              </button>
+              </Button>
             ))}
           </div>
         </section>
@@ -654,6 +662,8 @@ function pcm16Base64(
 }
 
 export function ModelWorkspaceView({
+  requestedRunId,
+  onRunOpened,
   plugin,
   plugins,
   modelBindings,
@@ -667,6 +677,8 @@ export function ModelWorkspaceView({
   onClearTextHistory,
   onClearConversation,
 }: ModelWorkspaceViewProps) {
+  useLocale()
+  const [modal, modalContextHolder] = Modal.useModal()
   const capability =
     plugin.harnessCapabilities[0] ?? 'speech.synthesize'
   const capabilityMeta = capabilityDefinition(capability)
@@ -932,7 +944,6 @@ export function ModelWorkspaceView({
     'microphone',
   )
   const [audioInputMenuOpen, setAudioInputMenuOpen] = useState(false)
-  const audioInputMenuTimerRef = useRef<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [recording, setRecording] = useState(false)
   const [recordingTarget, setRecordingTarget] = useState<
@@ -1159,6 +1170,8 @@ export function ModelWorkspaceView({
     setSelectedRunId(runId)
     setDetailRequestVersion((version) => version + 1)
   }
+
+
   const outputPreviewRuns = useMemo(() => {
     if (!modelRuns.length) return []
     const runIds = new Set(
@@ -1336,6 +1349,23 @@ export function ModelWorkspaceView({
         : 3,
     )
   }, [plugin.adapter, plugin.id])
+
+  useEffect(() => {
+    if (!requestedRunId) return
+    if (!modelRuns.some(run => run.id === requestedRunId)) {
+      onAction(t('无法在当前模型中找到此运行记录。'))
+      onRunOpened?.()
+      return
+    }
+    setExecution(null)
+    setDependencyExecutions([])
+    setDependencyLoading(false)
+    setConversationBreaks([])
+    setDetailLoading(true)
+    setSelectedRunId(requestedRunId)
+    setDetailRequestVersion(version => version + 1)
+    onRunOpened?.()
+  }, [requestedRunId, modelRuns, onRunOpened, onAction])
 
   useEffect(() => {
     const container = conversationRef.current
@@ -1717,7 +1747,7 @@ export function ModelWorkspaceView({
     const input = text.trim()
     if (!input || !plugin.providerId || busy || recording) return
     if (requiresCustomCosyVoice && !voice.trim()) {
-      onAction('CosyVoice v3.5 需要先填写声音复刻或声音设计生成的音色 ID')
+      onAction(t("CosyVoice v3.5 需要先填写声音复刻或声音设计生成的音色 ID"))
       return
     }
     setText('')
@@ -1812,7 +1842,7 @@ export function ModelWorkspaceView({
     } catch (error) {
       setText((current) => current || input)
       onAction(
-        `运行失败：${error instanceof Error ? error.message : String(error)}`,
+        t("运行失败：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     } finally {
       if (!ttsStreamSessionRef.current) setBusy(false)
@@ -1853,14 +1883,12 @@ export function ModelWorkspaceView({
       ) {
         setTtsReferenceDependencyRunId(result.run.id)
         setTtsReferenceText(result.output.text)
-        onAction('参考文本已自动识别，可继续修改')
+        onAction(t("参考文本已自动识别，可继续修改"))
       }
     } catch (error) {
       if (requestId === referenceTranscriptionRequestRef.current) {
         onAction(
-          `参考音频识别失败：${
-            error instanceof Error ? error.message : String(error)
-          }`,
+          t("参考音频识别失败：{0}", [error instanceof Error ? error.message : String(error)]),
         )
       }
     } finally {
@@ -1880,9 +1908,7 @@ export function ModelWorkspaceView({
       void transcribeTtsReferenceAudio(clip)
     } catch (error) {
       onAction(
-        `无法读取参考音频：${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        t("无法读取参考音频：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     }
   }
@@ -1931,7 +1957,7 @@ export function ModelWorkspaceView({
       })
       selectVoice(created.id)
       setVoiceDialogOpen(false)
-      onAction('音色已创建并选中')
+      onAction(t("音色已创建并选中"))
     } catch (error) {
       setVoiceDialogError(
         error instanceof Error ? error.message : String(error),
@@ -1942,7 +1968,14 @@ export function ModelWorkspaceView({
   }
 
   const deleteCloudVoice = async (voiceId: string, name: string) => {
-    if (!window.confirm(`确定删除音色“${name}”吗？删除后无法恢复。`)) return
+    const confirmed = await modal.confirm({
+      title: t('删除音色'),
+      content: t('确定删除音色“{0}”吗？删除后无法恢复。', [name]),
+      okText: t('删除音色'),
+      cancelText: t('取消'),
+      okButtonProps: { danger: true },
+    })
+    if (!confirmed) return
     try {
       await deleteBailianVoice(voiceId)
       setCustomVoices((current) => {
@@ -1953,10 +1986,10 @@ export function ModelWorkspaceView({
       if (voice === voiceId) {
         selectVoice(voiceOptions[0]?.id ?? '')
       }
-      onAction('音色已删除')
+      onAction(t("音色已删除"))
     } catch (error) {
       onAction(
-        `删除音色失败：${error instanceof Error ? error.message : String(error)}`,
+        t("删除音色失败：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     }
   }
@@ -1964,7 +1997,7 @@ export function ModelWorkspaceView({
   const prepareSpeakerAudio = async (file: File, slot: 'a' | 'b') => {
     if (busy) return
     setBusy(true)
-    onAction(`正在准备音频 ${slot.toUpperCase()}…`)
+    onAction(t("正在准备音频 {0}…", [slot.toUpperCase()]))
     try {
       const clip = await audioFileToClip(file)
       if (slot === 'a') {
@@ -1972,10 +2005,10 @@ export function ModelWorkspaceView({
       } else {
         setSpeakerAudioB(clip)
       }
-      onAction(`音频 ${slot.toUpperCase()} 已就绪`)
+      onAction(t("音频 {0} 已就绪", [slot.toUpperCase()]))
     } catch (error) {
       onAction(
-        `音频准备失败：${error instanceof Error ? error.message : String(error)}`,
+        t("音频准备失败：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     } finally {
       setBusy(false)
@@ -1992,7 +2025,7 @@ export function ModelWorkspaceView({
       return
     }
     setBusy(true)
-    onAction(speakerAudioB ? '正在提取两段声纹并计算余弦相似度…' : '正在提取声纹…')
+    onAction(speakerAudioB ? t("正在提取两段声纹并计算余弦相似度…") : t("正在提取声纹…"))
     try {
       const result = await onRunAudio(
         speakerAudioA,
@@ -2015,10 +2048,10 @@ export function ModelWorkspaceView({
       setInlineOutputs((current) =>
         withBoundedEntry(current, result.run.id, result.output),
       )
-      onAction(speakerAudioB ? '声纹比对完成' : '声纹提取完成')
+      onAction(speakerAudioB ? t("声纹比对完成") : t("声纹提取完成"))
     } catch (error) {
       onAction(
-        `声纹处理失败：${error instanceof Error ? error.message : String(error)}`,
+        t("声纹处理失败：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     } finally {
       setBusy(false)
@@ -2036,14 +2069,14 @@ export function ModelWorkspaceView({
     if (!providerReady) {
       onAction(
         apiModel
-          ? `请先配置 ${provider?.name ?? '模型服务商'} Provider`
-          : `请先在扩展中启用 ${plugin.name}`,
+          ? t("请先配置 {0} Provider", [provider?.name ?? t("模型服务商")])
+          : t("请先在扩展中启用 {0}", [plugin.name]),
       )
       openRequiredSetup()
       return
     }
     setBusy(true)
-    onAction('正在准备音频…')
+    onAction(t("正在准备音频…"))
     try {
       const clip = await audioFileToClip(file)
       let speechSegments: VadDetectionResult['segments'] | undefined
@@ -2162,7 +2195,7 @@ export function ModelWorkspaceView({
       }
     } catch (error) {
       onAction(
-        `运行失败：${error instanceof Error ? error.message : String(error)}`,
+        t("运行失败：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     } finally {
       setBusy(false)
@@ -2218,7 +2251,7 @@ export function ModelWorkspaceView({
     } catch (error) {
       setRecordingTarget(null)
       onAction(
-        `无法开始录音：${error instanceof Error ? error.message : String(error)}`,
+        t("无法开始录音：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     }
   }
@@ -2364,8 +2397,8 @@ export function ModelWorkspaceView({
       setRecording(true)
       onAction(
         streamingEnhanceModel
-          ? '电脑音频监听已开始'
-          : '电脑音频采集已开始',
+          ? t("电脑音频监听已开始")
+          : t("电脑音频采集已开始"),
       )
     } catch (error) {
       if (streamSessionRef.current) {
@@ -2385,9 +2418,7 @@ export function ModelWorkspaceView({
       systemAudioUnlistenRef.current?.()
       systemAudioUnlistenRef.current = null
       onAction(
-        `无法采集电脑音频：${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        t("无法采集电脑音频：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     }
   }
@@ -2405,7 +2436,7 @@ export function ModelWorkspaceView({
         await streamPushQueueRef.current
         await finishEnhancementStream(enhancementSessionRef.current)
         enhancementSessionRef.current = null
-        onAction('实时监听已停止')
+        onAction(t("实时监听已停止"))
       } else {
         const file = pcm16ChunksToWavFile(
           systemAudioChunksRef.current,
@@ -2431,9 +2462,7 @@ export function ModelWorkspaceView({
       }
     } catch (error) {
       onAction(
-        `电脑音频处理失败：${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        t("电脑音频处理失败：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     } finally {
       systemAudioSessionRef.current = null
@@ -2552,7 +2581,7 @@ export function ModelWorkspaceView({
       streamProcessorRef.current = processor
       streamGainRef.current = gain
       setRecording(true)
-      onAction('已开始实时识别')
+      onAction(t("已开始实时识别"))
     } catch (error) {
       recordingStreamRef.current?.getTracks().forEach((track) => track.stop())
       recordingStreamRef.current = null
@@ -2563,9 +2592,7 @@ export function ModelWorkspaceView({
       setStreamSessionId(null)
       setStreamingRunId(null)
       onAction(
-        `无法开始实时识别：${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        t("无法开始实时识别：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     }
   }
@@ -2587,9 +2614,7 @@ export function ModelWorkspaceView({
       setStreamSessionId(null)
       setBusy(false)
       onAction(
-        `无法结束实时识别：${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        t("无法结束实时识别：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     }
   }
@@ -2600,11 +2625,11 @@ export function ModelWorkspaceView({
     try {
       const destinationPath = await exportAudioFile(output)
       if (destinationPath) {
-        onAction(`${output.fileName} 已保存到 ${destinationPath}`)
+        onAction(t("{0} 已保存到 {1}", [output.fileName, destinationPath]))
       }
     } catch (error) {
       onAction(
-        `导出音频失败：${error instanceof Error ? error.message : String(error)}`,
+        t("导出音频失败：{0}", [error instanceof Error ? error.message : String(error)]),
       )
     }
   }
@@ -2632,31 +2657,31 @@ export function ModelWorkspaceView({
             void getCurrentWindow().startDragging().catch(() => undefined)
           }}
         >
-          <button
+          <Button size="small"
             className="icon-button result-detail-close"
-            type="button"
-            title="收起详情"
-            aria-label="收起详情"
+            type="text"
+            title={t("收起详情")}
+            aria-label={t("收起详情")}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={() => setSelectedRunId(null)}
           >
             <SidebarCollapseIcon />
-          </button>
+          </Button>
         </header>
       )}
 
       <section className="model-conversation">
 
         {modelRuns.length > 0 && (
-          <nav className="conversation-index" aria-label="对话记录导航">
+          <nav className="conversation-index" aria-label={t("对话记录导航")}>
             {modelRuns.map((run) => (
-              <button
-                type="button"
+              <Button size="small"
+                type="text"
                 key={run.id}
                 className={visibleRunId === run.id ? 'current' : undefined}
                 data-preview={run.inputSummary || run.title}
                 title={run.inputSummary || run.title}
-                aria-label={`跳转到 ${run.inputSummary || run.title}`}
+                aria-label={t("跳转到 {0}", [run.inputSummary || run.title])}
                 onClick={() => {
                   document
                     .getElementById(`model-exchange-${run.id}`)
@@ -2673,16 +2698,21 @@ export function ModelWorkspaceView({
               <span className={`model-avatar tone-${plugin.tone}`}>
                 <Icon size={22} />
               </span>
-              <h2>开始使用 {plugin.name}</h2>
-              <p>{plugin.description}</p>
+              <h2>{t("开始使用")}{plugin.name}</h2>
+              <p>{t(plugin.description)}</p>
+              {plugin.agent && plugin.agent.usage.inputRequirements.length > 0 && (
+                <ul className="model-empty-requirements">
+                  {plugin.agent.usage.inputRequirements.map(requirement => <li key={requirement}>{requirement}</li>)}
+                </ul>
+              )}
               {!providerReady && (
-                <button
-                  className="secondary-action"
-                  type="button"
+                <Button size="small"
+                  className="model-setup-action"
+                  type="default"
                   onClick={openRequiredSetup}
                 >
-                  {apiModel ? '配置 API' : '打开扩展'}
-                </button>
+                  {apiModel ? t("配置 API") : t("打开扩展")}
+                </Button>
               )}
             </div>
           )}
@@ -2736,7 +2766,7 @@ export function ModelWorkspaceView({
                       role="separator"
                       key={key}
                     >
-                      <span>新对话</span>
+                      <span>{t("新对话")}</span>
                     </div>
                   ))}
                 <div
@@ -2749,7 +2779,7 @@ export function ModelWorkspaceView({
                     <strong>{run.inputSummary || run.title}</strong>
                     {inputAudioUrl && (
                       <div className="model-user-audio">
-                        {comparisonInputAudio && <span>音频 A</span>}
+                        {comparisonInputAudio && <span>{t("音频 A")}</span>}
                         <InlineAudioPlayer
                           src={inputAudioUrl}
                           duration={inputAudioDuration}
@@ -2758,7 +2788,7 @@ export function ModelWorkspaceView({
                     )}
                     {comparisonInputAudio?.url && (
                       <div className="model-user-audio comparison-audio">
-                        <span>音频 B</span>
+                        <span>{t("音频 B")}</span>
                         <InlineAudioPlayer
                           src={comparisonInputAudio.url}
                           duration={comparisonInputAudio.duration}
@@ -2772,18 +2802,18 @@ export function ModelWorkspaceView({
                   className={`model-result-message status-${run.status}${inlineAudioUrl && run.status === 'completed' ? ' audio-output-preview' : ''}${selectedRunId === run.id ? ' selected' : ''}`}
                 >
                   {!(inlineAudioUrl && run.status === 'completed') && (
-                    <button
+                    <Button size="small"
                       className="message-detail-icon"
-                      type="button"
-                      title="查看详情"
-                      aria-label="查看详情"
+                      type="text"
+                      title={t("查看详情")}
+                      aria-label={t("查看详情")}
                       onClick={() => openRunDetail(run.id)}
-                    ><Menu size={15} /></button>
+                    ><Menu size={15} /></Button>
                   )}
                   {!(inlineAudioUrl && run.status === 'completed') && (
-                    <button
+                    <Button size="small"
                       className="model-result-summary"
-                      type="button"
+                      type="text"
                       onClick={() => openRunDetail(run.id)}
                     >
                       <span className="model-result-copy">
@@ -2794,19 +2824,31 @@ export function ModelWorkspaceView({
                               {isAsrOutput(inlineOutput)
                                 ? inlineOutput.language
                                 : isVadOutput(inlineOutput)
-                                  ? `语音 ${inlineOutput.speechSeconds.toFixed(1)}s · 点击查看片段`
-                                  : '点击查看结果详情'}
+                                  ? t("语音 {0}s · 点击查看片段", [inlineOutput.speechSeconds.toFixed(1)])
+                                  : t("点击查看结果详情")}
                             </small>
                           </>
                         ) : (
                           <>
-                            <strong>{statusLabels[run.status]}</strong>
+                            <Tag color={
+                              run.status === 'failed' ? 'error' :
+                              run.status === 'completed' ? 'success' :
+                              run.status === 'canceled' ? 'default' : 'processing'
+                            }>{t(statusLabels[run.status])}</Tag>
                             <small>
                               {conversationRunError(run.error, plugin.apiAliases) ||
-                                run.activity ||
+                                (run.activity && t(run.activity)) ||
                                 run.providerName}
                             </small>
                           </>
+                        )}
+                        {['queued', 'running', 'canceling'].includes(run.status) && (
+                          <Progress
+                            percent={Math.round(run.progress)}
+                            size="small"
+                            showInfo={false}
+                            status="active"
+                          />
                         )}
                       </span>
                       <span className="model-result-time">
@@ -2814,7 +2856,7 @@ export function ModelWorkspaceView({
                           ? `${(run.durationMs / 1000).toFixed(1)}s`
                           : ''}
                       </span>
-                    </button>
+                    </Button>
                   )}
                   {inlineAudioUrl && (
                     <div className="model-inline-audio">
@@ -2822,37 +2864,37 @@ export function ModelWorkspaceView({
                         src={inlineAudioUrl}
                         duration={inlineAudioDuration}
                       />
-                      <button
+                      <Button size="small"
                         className="audio-output-detail-button"
-                        type="button"
-                        title="查看波形与频谱"
-                        aria-label="查看波形与频谱"
+                        type="text"
+                        title={t("查看波形与频谱")}
+                        aria-label={t("查看波形与频谱")}
                         onClick={() => openRunDetail(run.id)}
                       >
                         <SlidersHorizontal size={14} />
-                      </button>
+                      </Button>
                     </div>
                   )}
                   {streamingRunId === run.id && (
                     <div className="model-live-transcript" aria-live="polite">
                       <span>
                         <i />
-                        {streamingTtsModel ? '正在流式播放' : '实时转写'}
+                        {streamingTtsModel ? t("正在流式播放") : t("实时转写")}
                       </span>
                       <p>
                         {streamingTtsModel
-                          ? '音频生成后立即播放'
+                          ? t("音频生成后立即播放")
                           : liveTranscript ||
-                            (streamEngineLoading ? '引擎加载中…' : '正在聆听…')}
+                            (streamEngineLoading ? t("引擎加载中…") : t("正在聆听…"))}
                       </p>
                     </div>
                   )}
                   {streamingRunId === run.id && (
-                    <button
+                    <Button size="small"
                       className="model-result-caption-button"
-                      type="button"
-                      title="弹出字幕"
-                      aria-label="弹出字幕"
+                      type="text"
+                      title={t("弹出字幕")}
+                      aria-label={t("弹出字幕")}
                       onClick={() => {
                         void showCaptionOutput()
                         if (liveTranscript) {
@@ -2866,7 +2908,7 @@ export function ModelWorkspaceView({
                       }}
                     >
                       <Captions size={16} />
-                    </button>
+                    </Button>
                   )}
                 </article>
                 </div>
@@ -2881,7 +2923,7 @@ export function ModelWorkspaceView({
                 role="separator"
                 key={key}
               >
-                <span>新对话</span>
+                <span>{t("新对话")}</span>
               </div>
             ))}
         </div>
@@ -2890,21 +2932,21 @@ export function ModelWorkspaceView({
           <footer className="model-provider-required">
             <div>
               <strong>
-                {apiModel ? '配置 API 后继续使用' : '模型尚未准备好'}
+                {apiModel ? t("配置 API 后继续使用") : t("模型尚未准备好")}
               </strong>
               <span>
                 {apiModel
-                  ? '已有对话记录仍会保留，配置完成后即可继续。'
-                  : '请前往扩展完成安装或修复依赖。'}
+                  ? t("已有对话记录仍会保留，配置完成后即可继续。")
+                  : t("请前往扩展完成安装或修复依赖。")}
               </span>
             </div>
-            <button
-              className="primary-action"
-              type="button"
+            <Button size="small"
+              className="model-primary-action"
+              type="primary"
               onClick={openRequiredSetup}
             >
-              {apiModel ? '配置 API' : '打开扩展'}
-            </button>
+              {apiModel ? t("配置 API") : t("打开扩展")}
+            </Button>
           </footer>
         )}
 
@@ -2965,14 +3007,14 @@ export function ModelWorkspaceView({
                 <div className="model-parameter-bar">
                   {apiModel && (
                     <label className="voice-parameter-field">
-                      <span>音色</span>
+                      <span>{t("音色")}</span>
                       <VoiceCombobox
                         value={voice}
                         options={availableVoiceOptions}
                         placeholder={
                           requiresCustomCosyVoice
-                            ? '声音复刻或声音设计音色 ID'
-                            : '搜索音色或粘贴自定义 ID'
+                            ? t("声音复刻或声音设计音色 ID")
+                            : t("搜索音色或粘贴自定义 ID")
                         }
                         onChange={selectVoice}
                         onCreate={
@@ -2993,85 +3035,62 @@ export function ModelWorkspaceView({
                   )}
                   {supportsSpeakerSelection && (
                     <label>
-                      <span>音色 ID</span>
-                      <input
-                        type="number"
+                      <span>{t("音色 ID")}</span>
+                      <InputNumber size="small"
                         min={0}
                         max={speakerCount - 1}
                         value={speakerId}
-                        onChange={(event) =>
-                          setSpeakerId(Number(event.target.value))
-                        }
+                        onChange={(value) => setSpeakerId(value ?? 0)}
                       />
                       <small>0-{speakerCount - 1}</small>
                     </label>
                   )}
                   {supportsTtsLanguage && (
                     <label>
-                      <span>语言</span>
-                      <select
+                      <span>{t("语言")}</span>
+                      <Select
+                        size="small"
+                        aria-label={t('语言')}
                         value={ttsLanguage}
-                        onChange={(event) =>
-                          setTtsLanguage(event.target.value)
-                        }
-                      >
-                        <option value="en">English</option>
-                        <option value="ar">العربية</option>
-                        <option value="bg">Български</option>
-                        <option value="hr">Hrvatski</option>
-                        <option value="cs">Čeština</option>
-                        <option value="da">Dansk</option>
-                        <option value="nl">Nederlands</option>
-                        <option value="et">Eesti</option>
-                        <option value="fi">Suomi</option>
-                        <option value="fr">Français</option>
-                        <option value="de">Deutsch</option>
-                        <option value="el">Ελληνικά</option>
-                        <option value="hi">हिन्दी</option>
-                        <option value="hu">Magyar</option>
-                        <option value="id">Bahasa Indonesia</option>
-                        <option value="it">Italiano</option>
-                        <option value="ja">日本語</option>
-                        <option value="ko">한국어</option>
-                        <option value="lv">Latviešu</option>
-                        <option value="lt">Lietuvių</option>
-                        <option value="pl">Polski</option>
-                        <option value="pt">Português</option>
-                        <option value="ro">Română</option>
-                        <option value="ru">Русский</option>
-                        <option value="sk">Slovenčina</option>
-                        <option value="sl">Slovenščina</option>
-                        <option value="es">Español</option>
-                        <option value="sv">Svenska</option>
-                        <option value="tr">Türkçe</option>
-                        <option value="uk">Українська</option>
-                        <option value="vi">Tiếng Việt</option>
-                      </select>
+                        onChange={setTtsLanguage}
+                        showSearch={{ optionFilterProp: 'label' }}
+                        options={[
+                          ['en', 'English'], ['ar', 'العربية'], ['bg', 'Български'],
+                          ['hr', 'Hrvatski'], ['cs', 'Čeština'], ['da', 'Dansk'],
+                          ['nl', 'Nederlands'], ['et', 'Eesti'], ['fi', 'Suomi'],
+                          ['fr', 'Français'], ['de', 'Deutsch'], ['el', 'Ελληνικά'],
+                          ['hi', 'हिन्दी'], ['hu', 'Magyar'], ['id', 'Bahasa Indonesia'],
+                          ['it', 'Italiano'], ['ja', '日本語'], ['ko', '한국어'],
+                          ['lv', 'Latviešu'], ['lt', 'Lietuvių'], ['pl', 'Polski'],
+                          ['pt', 'Português'], ['ro', 'Română'], ['ru', 'Русский'],
+                          ['sk', 'Slovenčina'], ['sl', 'Slovenščina'], ['es', 'Español'],
+                          ['sv', 'Svenska'], ['tr', 'Türkçe'], ['uk', 'Українська'],
+                          ['vi', 'Tiếng Việt'],
+                        ].map(([value, label]) => ({ value, label }))}
+                      />
                     </label>
                   )}
                   {!requiresTtsReferenceAudio && (
                     <label>
-                      <span>语速</span>
-                      <select
+                      <span>{t("语速")}</span>
+                      <Select
+                        size="small"
+                        aria-label={t('语速')}
                         value={speed}
-                        onChange={(event) =>
-                          setSpeed(Number(event.target.value))
-                        }
-                      >
-                        <option value={0.8}>0.8x</option>
-                        <option value={1}>1.0x</option>
-                        <option value={1.2}>1.2x</option>
-                        <option value={1.5}>1.5x</option>
-                      </select>
+                        onChange={setSpeed}
+                        options={[0.8, 1, 1.2, 1.5].map((value) => ({
+                          value, label: `${value.toFixed(1)}x`,
+                        }))}
+                      />
                     </label>
                   )}
                   {supportsTtsInstruction && (
                     <label className="context-field">
-                      <span>表达指令</span>
-                      <input
+                      <span>{t("表达指令")}</span>
+                      <Input size="small"
                         value={ttsInstruction}
                         maxLength={100}
-                        placeholder="例如：温柔、开心地朗读"
+                        placeholder={t("例如：温柔、开心地朗读")}
                         onChange={(event) =>
                           setTtsInstruction(event.target.value)
                         }
@@ -3089,12 +3108,12 @@ export function ModelWorkspaceView({
                     onInvalidFile={onAction}
                   >
                     <div className="tts-reference-field">
-                      <span>参考音频</span>
+                      <span>{t("参考音频")}</span>
                       {recordingTarget === 'tts-reference' && (
                         <RecordingWaveform
                           active
                           stream={recordingStreamRef.current}
-                          label="参考音频录制中"
+                          label={t("参考音频录制中")}
                         />
                       )}
                       {ttsReferenceClip?.url &&
@@ -3105,31 +3124,27 @@ export function ModelWorkspaceView({
                           />
                         )}
                       <span className="tts-reference-actions">
-                        <button
-                          type="button"
-                          title="上传参考音频"
-                          aria-label="上传参考音频"
+                        <Button size="small"
+                          type="text"
+                          title={t("上传参考音频")}
+                          aria-label={t("上传参考音频")}
                           disabled={busy || recording}
                           onClick={() => ttsReferenceInputRef.current?.click()}
                         >
                           <Upload size={14} />
-                        </button>
-                        <button
-                          className={
-                            recordingTarget === 'tts-reference'
-                              ? 'active'
-                              : ''
-                          }
-                          type="button"
+                        </Button>
+                        <Button size="small"
+                          danger={recordingTarget === 'tts-reference'}
+                          type="text"
                           title={
                             recordingTarget === 'tts-reference'
-                              ? '停止录制'
-                              : '录制参考音频'
+                              ? t("停止录制")
+                              : t("录制参考音频")
                           }
                           aria-label={
                             recordingTarget === 'tts-reference'
-                              ? '停止录制'
-                              : '录制参考音频'
+                              ? t("停止录制")
+                              : t("录制参考音频")
                           }
                           disabled={busy}
                           onClick={() =>
@@ -3143,28 +3158,28 @@ export function ModelWorkspaceView({
                           ) : (
                             <Mic size={14} />
                           )}
-                        </button>
+                        </Button>
                         {ttsReferenceClip &&
                           recordingTarget !== 'tts-reference' && (
-                            <button
+                            <Button size="small"
                               className="remove"
-                              type="button"
-                              title="清除参考音频"
-                              aria-label="清除参考音频"
+                              type="text"
+                              title={t("清除参考音频")}
+                              aria-label={t("清除参考音频")}
                               onClick={() => setTtsReferenceClip(null)}
                             >
                               <X size={14} />
-                            </button>
+                            </Button>
                           )}
                       </span>
                     </div>
                   </AudioFileDropZone>
                   {requiresTtsReferenceText && (
                     <label className="context-field">
-                      <span>参考文本</span>
-                      <input
+                      <span>{t("参考文本")}</span>
+                      <Input size="small"
                         value={ttsReferenceText}
-                        placeholder={plugin.agent ? "填写参考音频中实际说出的文字" : "识别后可继续修改"}
+                        placeholder={plugin.agent ? t("填写参考音频中实际说出的文字") : t("识别后可继续修改")}
                         onChange={(event) =>
                           {
                             ttsReferenceTextEditedRef.current = true
@@ -3175,90 +3190,86 @@ export function ModelWorkspaceView({
                     </label>
                   )}
                   <label>
-                    <span>语速</span>
-                    <select
+                    <span>{t("语速")}</span>
+                    <Select
+                      size="small"
+                      aria-label={t('语速')}
                       value={speed}
-                      onChange={(event) => setSpeed(Number(event.target.value))}
-                    >
-                      <option value={0.8}>0.8x</option>
-                      <option value={1}>1.0x</option>
-                      <option value={1.2}>1.2x</option>
-                      <option value={1.5}>1.5x</option>
-                    </select>
+                      onChange={setSpeed}
+                      options={[0.8, 1, 1.2, 1.5].map((value) => ({
+                        value, label: `${value.toFixed(1)}x`,
+                      }))}
+                    />
                   </label>
                 </div>
                 )}
               {capability === 'text.normalize' && (
                 <div className="model-parameter-bar">
                   <label>
-                    <span>模式</span>
-                    <select
+                    <span>{t("模式")}</span>
+                    <Segmented
+                      size="small"
+                      aria-label={t('模式')}
                       value={wetextOperator}
-                      onChange={(event) =>
-                        setWetextOperator(event.target.value as 'tn' | 'itn')
-                      }
-                    >
-                      <option value="tn">TN · 适合合成</option>
-                      <option value="itn">ITN · 适合识别</option>
-                    </select>
+                      onChange={(value) => setWetextOperator(value as 'tn' | 'itn')}
+                      options={[
+                        { value: 'tn', label: t('TN · 适合合成') },
+                        { value: 'itn', label: t('ITN · 适合识别') },
+                      ]}
+                    />
                   </label>
                   <label>
-                    <span>语言</span>
-                    <select
+                    <span>{t("语言")}</span>
+                    <Select
+                      size="small"
+                      aria-label={t('语言')}
                       value={wetextLanguage}
-                      onChange={(event) => setWetextLanguage(event.target.value)}
-                    >
-                      <option value="auto">自动</option>
-                      <option value="zh">中文</option>
-                      <option value="en">English</option>
-                      <option value="ja">日本語</option>
-                    </select>
+                      onChange={setWetextLanguage}
+                      options={[
+                        { value: 'auto', label: t('自动') },
+                        { value: 'zh', label: t('中文') },
+                        { value: 'en', label: 'English' },
+                        { value: 'ja', label: '日本語' },
+                      ]}
+                    />
                   </label>
                   <label className="parameter-check">
-                    <input
-                      type="checkbox"
+                    <Switch size="small"
                       checked={wetextFullToHalf}
-                      onChange={(event) =>
-                        setWetextFullToHalf(event.target.checked)
-                      }
+                      aria-label={t('半角字符')}
+                      onChange={setWetextFullToHalf}
                     />
-                    <span>半角字符</span>
+                    <span>{t("半角字符")}</span>
                   </label>
                 </div>
               )}
               {capability === 'text.generate' && onClearTextHistory && (
                 <div className="model-parameter-bar">
                   <label>
-                    <span>Temperature</span>
-                    <input
-                      type="number"
+                    <span>{t('温度')}</span>
+                    <InputNumber size="small"
                       min={0}
                       max={2}
                       step={0.1}
                       value={textTemperature}
-                      onChange={(event) =>
-                        setTextTemperature(Number(event.target.value))
-                      }
+                      onChange={(value) => setTextTemperature(value ?? 0)}
                     />
                   </label>
                   <label>
-                    <span>最大输出</span>
-                    <input
-                      type="number"
+                    <span>{t("最大输出")}</span>
+                    <InputNumber size="small"
                       min={32}
                       max={8192}
                       step={32}
                       value={textMaxTokens}
-                      onChange={(event) =>
-                        setTextMaxTokens(Number(event.target.value))
-                      }
+                      onChange={(value) => setTextMaxTokens(value ?? 32)}
                     />
                   </label>
                   <label className="context-field">
-                    <span>System Prompt</span>
-                    <input
+                    <span>{t('系统提示')}</span>
+                    <Input size="small"
                       value={textSystemPrompt}
-                      placeholder="可选：设定助手角色和回答方式"
+                      placeholder={t("可选：设定助手角色和回答方式")}
                       onChange={(event) =>
                         setTextSystemPrompt(event.target.value)
                       }
@@ -3269,20 +3280,20 @@ export function ModelWorkspaceView({
               <div className="text-model-composer">
                 {capability === 'text.generate' && onClearTextHistory && (
                   <div className="text-composer-actions">
-                    <button
-                      type="button"
-                      title="新对话"
-                      aria-label="新对话"
+                    <Button size="small"
+                      type="text"
+                      title={t("新对话")}
+                      aria-label={t("新对话")}
                       disabled={busy}
                       onClick={startNewConversation}
                     >
                       <SquarePen size={15} strokeWidth={1.8} />
-                    </button>
+                    </Button>
                     {onClearConversation && (
-                      <button
-                        type="button"
-                        title="清空对话"
-                        aria-label="清空对话"
+                      <Button size="small"
+                        type="text"
+                        title={t("清空对话")}
+                        aria-label={t("清空对话")}
                         disabled={busy || clearingConversation || !modelRuns.length}
                         onClick={() => void clearConversation()}
                       >
@@ -3291,11 +3302,12 @@ export function ModelWorkspaceView({
                         ) : (
                           <Trash2 size={15} strokeWidth={1.8} />
                         )}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 )}
-                <textarea
+                <Input.TextArea
+                  variant="borderless"
                   value={text}
                   rows={3}
                   maxLength={
@@ -3303,10 +3315,10 @@ export function ModelWorkspaceView({
                   }
                   placeholder={
                     capability === 'text.generate'
-                      ? `给 ${plugin.name} 发送消息…`
+                      ? t("给 {0} 发送消息…", [plugin.name])
                       : capability === 'text.normalize'
-                        ? '输入需要归一化的文本…'
-                      : `给 ${plugin.name} 输入要生成的文字…`
+                        ? t("输入需要归一化的文本…")
+                      : t("给 {0} 输入要生成的文字…", [plugin.name])
                   }
                   onChange={(event) => setText(event.target.value)}
                   onKeyDown={(event) => {
@@ -3320,14 +3332,15 @@ export function ModelWorkspaceView({
                     }
                   }}
                 />
-                <button
+                <Button size="small"
                   className="composer-send"
-                  type="button"
+                  shape="circle"
+                  type="primary"
                   title={
-                    capability === 'speech.synthesize' ? '生成语音' : '发送'
+                    capability === 'speech.synthesize' ? t("生成语音") : t("发送")
                   }
                   aria-label={
-                    capability === 'speech.synthesize' ? '生成语音' : '发送'
+                    capability === 'speech.synthesize' ? t("生成语音") : t("发送")
                   }
                   disabled={
                     !text.trim() ||
@@ -3347,7 +3360,7 @@ export function ModelWorkspaceView({
                   ) : (
                     <ArrowUp size={17} strokeWidth={2.2} />
                   )}
-                </button>
+                </Button>
               </div>
             </>
           ) : speakerComparisonModel ? (
@@ -3363,13 +3376,13 @@ export function ModelWorkspaceView({
                   <div>
                     <Fingerprint size={18} />
                     <span>
-                      <strong>提取声纹或比较两段人声</strong>
-                      <small>建议每段 5–15 秒，尽量只包含一位说话人</small>
+                      <strong>{t("提取声纹或比较两段人声")}</strong>
+                      <small>{t("建议每段 5–15 秒，尽量只包含一位说话人")}</small>
                     </span>
                   </div>
-                  <button
-                    className="primary-action"
-                    type="button"
+                  <Button size="small"
+                    className="model-primary-action"
+                    type="primary"
                     disabled={busy || !providerReady || !speakerAudioA}
                     onClick={() => void submitSpeakerComparison()}
                   >
@@ -3378,8 +3391,8 @@ export function ModelWorkspaceView({
                     ) : (
                       <Fingerprint size={16} />
                     )}
-                    {busy ? '处理中' : speakerAudioB ? '开始比对' : '提取声纹'}
-                  </button>
+                    {busy ? t("处理中") : speakerAudioB ? t("开始比对") : t("提取声纹")}
+                  </Button>
                 </header>
                 <div className="speaker-comparison-inputs">
                   <div
@@ -3388,8 +3401,8 @@ export function ModelWorkspaceView({
                     <div>
                       <span className="speaker-slot-label">A</span>
                       <span>
-                        <strong>参考音频</strong>
-                        <small>{speakerAudioA?.name ?? '拖入或上传第一段人声'}</small>
+                        <strong>{t("参考音频")}</strong>
+                        <small>{speakerAudioA?.name ?? t("拖入或上传第一段人声")}</small>
                       </span>
                     </div>
                     {speakerAudioA?.url && (
@@ -3399,25 +3412,25 @@ export function ModelWorkspaceView({
                       />
                     )}
                     <div className="speaker-slot-actions">
-                      <button
-                        type="button"
+                      <Button size="small"
+                        type="text"
                         disabled={busy}
                         onClick={() => speakerAudioAInputRef.current?.click()}
                       >
                         <Upload size={15} />
-                        {speakerAudioA ? '更换' : '上传'}
-                      </button>
+                        {speakerAudioA ? t("更换") : t("上传")}
+                      </Button>
                       {speakerAudioA && (
-                        <button
+                        <Button size="small"
                           className="remove"
-                          type="button"
-                          title="清除音频 A"
-                          aria-label="清除音频 A"
+                          type="text"
+                          title={t("清除音频 A")}
+                          aria-label={t("清除音频 A")}
                           disabled={busy}
                           onClick={() => setSpeakerAudioA(null)}
                         >
                           <X size={15} />
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </div>
@@ -3427,8 +3440,8 @@ export function ModelWorkspaceView({
                     <div>
                       <span className="speaker-slot-label">B</span>
                       <span>
-                        <strong>对比音频（可选）</strong>
-                        <small>{speakerAudioB?.name ?? '拖入或上传第二段人声'}</small>
+                        <strong>{t("对比音频（可选）")}</strong>
+                        <small>{speakerAudioB?.name ?? t("拖入或上传第二段人声")}</small>
                       </span>
                     </div>
                     {speakerAudioB?.url && (
@@ -3438,25 +3451,25 @@ export function ModelWorkspaceView({
                       />
                     )}
                     <div className="speaker-slot-actions">
-                      <button
-                        type="button"
+                      <Button size="small"
+                        type="text"
                         disabled={busy}
                         onClick={() => speakerAudioBInputRef.current?.click()}
                       >
                         <Upload size={15} />
-                        {speakerAudioB ? '更换' : '上传'}
-                      </button>
+                        {speakerAudioB ? t("更换") : t("上传")}
+                      </Button>
                       {speakerAudioB && (
-                        <button
+                        <Button size="small"
                           className="remove"
-                          type="button"
-                          title="清除音频 B"
-                          aria-label="清除音频 B"
+                          type="text"
+                          title={t("清除音频 B")}
+                          aria-label={t("清除音频 B")}
                           disabled={busy}
                           onClick={() => setSpeakerAudioB(null)}
                         >
                           <X size={15} />
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </div>
@@ -3473,62 +3486,65 @@ export function ModelWorkspaceView({
               {funAsrModel && (
                 <div className="model-parameter-bar funasr-parameters">
                   {!funAsrIs8k && <label>
-                    <span>语言</span>
-                    <select
+                    <span>{t("语言")}</span>
+                    <Select
+                      size="small"
+                      aria-label={t('语言')}
                       value={asrLanguage}
-                      onChange={(event) => setAsrLanguage(event.target.value)}
-                    >
-                      <option value="auto">自动识别</option>
-                      {(paraformerModel
-                        ? FUN_ASR_LANGUAGE_OPTIONS.slice(0, 2)
-                        : FUN_ASR_LANGUAGE_OPTIONS
-                      ).map(([value, label]) => (
-                        <option key={value} value={value}>{label}</option>
-                      ))}
-                    </select>
+                      onChange={setAsrLanguage}
+                      showSearch={{ optionFilterProp: 'label' }}
+                      options={[
+                        { value: 'auto', label: t('自动识别') },
+                        ...(paraformerModel
+                          ? FUN_ASR_LANGUAGE_OPTIONS.slice(0, 2)
+                          : FUN_ASR_LANGUAGE_OPTIONS
+                        ).map(([value, label]) => ({ value, label })),
+                      ]}
+                    />
                   </label>}
                   {funAsrSupportsContext && <label className="context-field">
-                    <span>上下文</span>
-                    <input
+                    <span>{t("上下文")}</span>
+                    <Input size="small"
                       value={asrContext}
                       maxLength={400}
-                      placeholder="人名、术语或对话背景"
+                      placeholder={t("人名、术语或对话背景")}
                       onChange={(event) => setAsrContext(event.target.value)}
                     />
                   </label>}
                   <label className="parameter-check">
-                    <input
-                      type="checkbox"
+                    <Switch size="small"
                       checked={semanticPunctuation}
-                      onChange={(event) =>
-                        setSemanticPunctuation(event.target.checked)
-                      }
+                      aria-label={t('语义断句')}
+                      onChange={setSemanticPunctuation}
                     />
-                    <span>语义断句</span>
+                    <span>{t("语义断句")}</span>
                   </label>
                 </div>
               )}
               {qwenAudioAsrModel && (
                 <div className="model-parameter-bar funasr-parameters">
                   <label>
-                    <span>语言</span>
-                    <select
+                    <span>{t("语言")}</span>
+                    <Select
+                      size="small"
+                      aria-label={t('语言')}
                       value={asrLanguage}
-                      onChange={(event) => setAsrLanguage(event.target.value)}
-                    >
-                      <option value="auto">自动识别</option>
-                      <option value="zh">中文</option>
-                      <option value="en">英文</option>
-                      <option value="ja">日语</option>
-                      <option value="ko">韩语</option>
-                    </select>
+                      onChange={setAsrLanguage}
+                      options={[
+                        { value: 'auto', label: t('自动识别') },
+                        { value: 'zh', label: t('中文') },
+                        { value: 'en', label: t('英文') },
+                        { value: 'ja', label: t('日语') },
+                        { value: 'ko', label: t('韩语') },
+                      ]}
+                    />
                   </label>
                   <label className="context-field">
-                    <span>上下文</span>
-                    <input
+                    <span>{t("上下文")}</span>
+                    <Input size="small"
                       value={asrContext}
                       maxLength={400}
-                      placeholder="人名、术语或对话背景"
+                      placeholder={t("人名、术语或对话背景")}
                       onChange={(event) => setAsrContext(event.target.value)}
                     />
                   </label>
@@ -3537,56 +3553,60 @@ export function ModelWorkspaceView({
               {cloudQwen3AsrModel && (
                 <div className="model-parameter-bar funasr-parameters">
                   <label>
-                    <span>语言</span>
-                    <select
+                    <span>{t("语言")}</span>
+                    <Select
+                      size="small"
+                      aria-label={t('语言')}
                       value={asrLanguage}
-                      onChange={(event) => setAsrLanguage(event.target.value)}
-                    >
-                      <option value="auto">自动识别</option>
-                      {QWEN_ASR_LANGUAGE_OPTIONS.map(([value, label]) => (
-                        <option key={value} value={value}>{label}</option>
-                      ))}
-                    </select>
+                      onChange={setAsrLanguage}
+                      showSearch={{ optionFilterProp: 'label' }}
+                      options={[
+                        { value: 'auto', label: t('自动识别') },
+                        ...QWEN_ASR_LANGUAGE_OPTIONS.map(([value, label]) => ({ value, label })),
+                      ]}
+                    />
                   </label>
                   <label className="context-field">
-                    <span>识别提示</span>
-                    <input
+                    <span>{t("识别提示")}</span>
+                    <Input size="small"
                       value={asrContext}
                       maxLength={400}
-                      placeholder="背景信息、人名或术语说明"
+                      placeholder={t("背景信息、人名或术语说明")}
                       onChange={(event) => setAsrContext(event.target.value)}
                     />
                   </label>
                   <label className="parameter-check">
-                    <input
-                      type="checkbox"
+                    <Switch size="small"
                       checked={asrEnableItn}
-                      onChange={(event) => setAsrEnableItn(event.target.checked)}
+                      aria-label={t('数字格式化')}
+                      onChange={setAsrEnableItn}
                     />
-                    <span>数字格式化</span>
+                    <span>{t("数字格式化")}</span>
                   </label>
                 </div>
               )}
               {compatibleAsrModel && (
                 <div className="model-parameter-bar funasr-parameters">
                   <label>
-                    <span>语言</span>
-                    <select
+                    <span>{t("语言")}</span>
+                    <Select
+                      size="small"
+                      aria-label={t('语言')}
                       value={asrLanguage}
-                      onChange={(event) => setAsrLanguage(event.target.value)}
-                    >
-                      <option value="auto">自动识别</option>
-                      {QWEN_ASR_LANGUAGE_OPTIONS.map(([value, label]) => (
-                        <option key={value} value={value}>{label}</option>
-                      ))}
-                    </select>
+                      onChange={setAsrLanguage}
+                      showSearch={{ optionFilterProp: 'label' }}
+                      options={[
+                        { value: 'auto', label: t('自动识别') },
+                        ...QWEN_ASR_LANGUAGE_OPTIONS.map(([value, label]) => ({ value, label })),
+                      ]}
+                    />
                   </label>
                   <label className="context-field">
-                    <span>识别提示</span>
-                    <input
+                    <span>{t("识别提示")}</span>
+                    <Input size="small"
                       value={asrContext}
                       maxLength={400}
-                      placeholder="人名、术语或上下文"
+                      placeholder={t("人名、术语或上下文")}
                       onChange={(event) => setAsrContext(event.target.value)}
                     />
                   </label>
@@ -3595,11 +3615,11 @@ export function ModelWorkspaceView({
               {localQwen3AsrModel && (
                 <div className="model-parameter-bar">
                   <label className="context-field">
-                    <span>热词</span>
-                    <input
+                    <span>{t("热词")}</span>
+                    <Input size="small"
                       value={asrContext}
                       maxLength={400}
-                      placeholder="人名、术语，多个词用逗号分隔"
+                      placeholder={t("人名、术语，多个词用逗号分隔")}
                       onChange={(event) => setAsrContext(event.target.value)}
                     />
                   </label>
@@ -3608,50 +3628,48 @@ export function ModelWorkspaceView({
               {canaryModel && (
                 <div className="model-parameter-bar funasr-parameters">
                   <label>
-                    <span>输入语言</span>
-                    <select
+                    <span>{t("输入语言")}</span>
+                    <Select
+                      size="small"
+                      aria-label={t('输入语言')}
                       value={asrLanguage === 'auto' ? 'en' : asrLanguage}
-                      onChange={(event) => setAsrLanguage(event.target.value)}
-                    >
-                      <option value="en">English</option>
-                      <option value="es">Español</option>
-                      <option value="de">Deutsch</option>
-                      <option value="fr">Français</option>
-                    </select>
+                      onChange={setAsrLanguage}
+                      options={[
+                        ['en', 'English'], ['es', 'Español'],
+                        ['de', 'Deutsch'], ['fr', 'Français'],
+                      ].map(([value, label]) => ({ value, label }))}
+                    />
                   </label>
                   <label>
-                    <span>输出语言</span>
-                    <select
+                    <span>{t("输出语言")}</span>
+                    <Select
+                      size="small"
+                      aria-label={t('输出语言')}
                       value={asrTargetLanguage}
-                      onChange={(event) =>
-                        setAsrTargetLanguage(event.target.value)
-                      }
-                    >
-                      <option value="en">English</option>
-                      <option value="es">Español</option>
-                      <option value="de">Deutsch</option>
-                      <option value="fr">Français</option>
-                    </select>
+                      onChange={setAsrTargetLanguage}
+                      options={[
+                        ['en', 'English'], ['es', 'Español'],
+                        ['de', 'Deutsch'], ['fr', 'Français'],
+                      ].map(([value, label]) => ({ value, label }))}
+                    />
                   </label>
                   <label className="parameter-check">
-                    <input
-                      type="checkbox"
+                    <Switch size="small"
                       checked={semanticPunctuation}
-                      onChange={(event) =>
-                        setSemanticPunctuation(event.target.checked)
-                      }
+                      aria-label={t('语义断句')}
+                      onChange={setSemanticPunctuation}
                     />
-                    <span>标点</span>
+                    <span>{t("标点")}</span>
                   </label>
                 </div>
               )}
               {capability === 'speech.keyword' && (
                 <div className="model-parameter-bar">
                   <label className="context-field">
-                    <span>关键词</span>
-                    <input
+                    <span>{t("关键词")}</span>
+                    <Input size="small"
                       value={keywords}
-                      placeholder="留空使用内置关键词；多个关键词用逗号分隔"
+                      placeholder={t("留空使用内置关键词；多个关键词用逗号分隔")}
                       onChange={(event) => setKeywords(event.target.value)}
                     />
                   </label>
@@ -3660,42 +3678,33 @@ export function ModelWorkspaceView({
               {adjustableVadModel && (
                 <div className="model-parameter-bar">
                   <label>
-                    <span>检测阈值</span>
-                    <input
-                      type="number"
+                    <span>{t("检测阈值")}</span>
+                    <InputNumber size="small"
                       min={0.05}
                       max={0.95}
                       step={0.05}
                       value={vadThreshold}
-                      onChange={(event) =>
-                        setVadThreshold(Number(event.target.value))
-                      }
+                      onChange={(value) => setVadThreshold(value ?? 0.05)}
                     />
                   </label>
                   <label>
-                    <span>最短语音（秒）</span>
-                    <input
-                      type="number"
+                    <span>{t("最短语音（秒）")}</span>
+                    <InputNumber size="small"
                       min={0.05}
                       max={2}
                       step={0.05}
                       value={vadMinSpeechDuration}
-                      onChange={(event) =>
-                        setVadMinSpeechDuration(Number(event.target.value))
-                      }
+                      onChange={(value) => setVadMinSpeechDuration(value ?? 0.05)}
                     />
                   </label>
                   <label>
-                    <span>结束静音（秒）</span>
-                    <input
-                      type="number"
+                    <span>{t("结束静音（秒）")}</span>
+                    <InputNumber size="small"
                       min={0.05}
                       max={3}
                       step={0.05}
                       value={vadMinSilenceDuration}
-                      onChange={(event) =>
-                        setVadMinSilenceDuration(Number(event.target.value))
-                      }
+                      onChange={(value) => setVadMinSilenceDuration(value ?? 0.05)}
                     />
                   </label>
                 </div>
@@ -3703,29 +3712,28 @@ export function ModelWorkspaceView({
               {adjustableEnhanceModel && (
                 <div className="model-parameter-bar">
                   <label className="enhance-strength-field">
-                    <span>降噪强度</span>
-                    <input
-                      type="range"
+                    <span>{t("降噪强度")}</span>
+                    <InputNumber size="small"
+                      formatter={(value) => `${Math.round(Number(value ?? 0) * 100)}%`}
+                      parser={(value) => Number(value?.replace('%', '') ?? 0) / 100}
                       min={0}
                       max={1}
                       step={0.05}
                       value={denoiseStrength}
                       disabled={recording}
-                      onChange={(event) =>
-                        setDenoiseStrength(Number(event.target.value))
-                      }
+                      onChange={(value) => setDenoiseStrength(value ?? 0)}
                     />
                     <output>{Math.round(denoiseStrength * 100)}%</output>
                   </label>
                   {streamingEnhanceModel && audioSource === 'system' && (
                     <span
                       className={`monitor-latency${recording ? ' active' : ''}`}
-                      title="从采集音频块进入处理队列，到增强结果送入系统输出的延迟"
+                      title={t("从采集音频块进入处理队列，到增强结果送入系统输出的延迟")}
                     >
                       <Activity size={13} />
                       {monitorLatencyMs === null
-                        ? '处理延迟 --'
-                        : `处理延迟 ≈ ${monitorLatencyMs} ms`}
+                        ? t("处理延迟 --")
+                        : t("处理延迟 ≈ {0} ms", [monitorLatencyMs])}
                     </span>
                   )}
                 </div>
@@ -3740,89 +3748,78 @@ export function ModelWorkspaceView({
                     label={
                       audioSource === 'system'
                         ? streamingEnhanceModel
-                          ? '电脑音频监听中'
-                          : '电脑音频采集中'
+                          ? t("电脑音频监听中")
+                          : t("电脑音频采集中")
                         : streamingAsrModel
-                          ? '麦克风实时识别中'
-                          : '麦克风录音中'
+                          ? t("麦克风实时识别中")
+                          : t("麦克风录音中")
                     }
                   />
                 )}
                 <div className="audio-composer-toolbar">
-                  <div
-                    className="audio-input-menu"
-                    onMouseLeave={() => { audioInputMenuTimerRef.current = window.setTimeout(() => setAudioInputMenuOpen(false), 300) }}
-                    onMouseEnter={() => { if (audioInputMenuTimerRef.current) { clearTimeout(audioInputMenuTimerRef.current); audioInputMenuTimerRef.current = null } }}
-                    onBlur={(event) => {
-                      if (!event.currentTarget.contains(event.relatedTarget)) {
-                        setAudioInputMenuOpen(false)
-                      }
-                    }}
-                  >
-                    <button
-                      className="composer-tool-button audio-input-menu-trigger"
-                      type="button"
-                      title="选择音频输入"
-                      aria-label="选择音频输入"
-                      aria-expanded={audioInputMenuOpen}
-                      disabled={busy || recording}
-                      onClick={() => setAudioInputMenuOpen((open) => !open)}
-                    >
-                      <SlidersHorizontal size={17} />
-                    </button>
-                    {audioInputMenuOpen && (
-                      <div className="audio-input-popover">
-                        <button
-                          type="button"
+                  <Popover
+                    trigger="click"
+                    placement="topLeft"
+                    open={audioInputMenuOpen && !busy && !recording}
+                    onOpenChange={setAudioInputMenuOpen}
+                    content={
+                      <div className="model-audio-input-options">
+                        <Button
+                          size="small"
+                          type="text"
+                          icon={<Upload size={15} />}
                           onClick={() => {
                             setAudioInputMenuOpen(false)
                             fileInputRef.current?.click()
                           }}
                         >
-                          <Upload size={15} />
-                          上传音频
-                        </button>
-                        <button
-                          className={audioSource === 'microphone' ? 'active' : ''}
-                          type="button"
-                          onClick={() => {
-                            setAudioSource('microphone')
+                          {t('上传音频')}
+                        </Button>
+                        <Radio.Group
+                          size="small"
+                          aria-label={t('选择音频输入')}
+                          value={audioSource}
+                          onChange={(event) => {
+                            setAudioSource(event.target.value)
                             setAudioInputMenuOpen(false)
                           }}
-                        >
-                          <Mic size={15} />
-                          麦克风
-                        </button>
-                        <button
-                          className={audioSource === 'system' ? 'active' : ''}
-                          type="button"
-                          onClick={() => {
-                            setAudioSource('system')
-                            setAudioInputMenuOpen(false)
-                          }}
-                        >
-                          <MonitorSpeaker size={15} />
-                          电脑音频
-                        </button>
+                          options={[
+                            { value: 'microphone', label: <><Mic size={15} /> {t('麦克风')}</> },
+                            { value: 'system', label: <><MonitorSpeaker size={15} /> {t('电脑音频')}</> },
+                          ]}
+                        />
                       </div>
-                    )}
-                  </div>
+                    }
+                  >
+                    <Button
+                      size="small"
+                      className="composer-tool-button audio-input-menu-trigger"
+                      type="text"
+                      title={t('选择音频输入')}
+                      aria-label={t('选择音频输入')}
+                      aria-expanded={audioInputMenuOpen}
+                      disabled={busy || recording}
+                      icon={<SlidersHorizontal size={17} />}
+                    />
+                  </Popover>
                   <span className="audio-input-current">
-                    {audioSource === 'system' ? '电脑音频' : '麦克风'}
+                    {audioSource === 'system' ? t("电脑音频") : t("麦克风")}
                   </span>
-                <button
+                <Button size="small"
                   className={`composer-record-button${recording ? ' active' : ''}`}
-                  type="button"
+                  shape="circle"
+                  danger={recording}
+                  type="primary"
                   title={
                     recording
                       ? streamingEnhanceModel &&
                         audioSource === 'system'
-                        ? '停止监听'
-                        : '停止'
+                        ? t("停止监听")
+                        : t("停止")
                       : streamingEnhanceModel &&
                           audioSource === 'system'
-                        ? '开始监听'
-                        : '开始录音'
+                        ? t("开始监听")
+                        : t("开始录音")
                   }
                   disabled={busy || !providerReady}
                   onClick={() =>
@@ -3851,7 +3848,7 @@ export function ModelWorkspaceView({
                       <Mic size={18} />
                     )
                   )}
-                </button>
+                </Button>
                   </div>
                 </div>
               </div>
@@ -3861,62 +3858,48 @@ export function ModelWorkspaceView({
         )}
       </section>
 
-      {voiceDialogOpen && (
-        <div
-          className="voice-create-backdrop"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.currentTarget === event.target && !voiceCreating) {
-              setVoiceDialogOpen(false)
+      {modalContextHolder}
+      <Modal
+        className="voice-create-modal"
+        title={t('新建音色')}
+        open={voiceDialogOpen}
+        onCancel={() => { if (!voiceCreating) setVoiceDialogOpen(false) }}
+        closable={!voiceCreating}
+        mask={{ closable: !voiceCreating }}
+        keyboard={!voiceCreating}
+        destroyOnHidden
+        footer={[
+          <Button key="cancel" size="small" disabled={voiceCreating}
+            onClick={() => setVoiceDialogOpen(false)}>{t('取消')}</Button>,
+          <Button key="create" size="small" type="primary" loading={voiceCreating}
+            disabled={
+              !voicePrefix ||
+              (voiceCreationMode === 'clone' && !ttsReferenceClip?.transcriptionAudioUrl) ||
+              (voiceCreationMode === 'design' && (!voicePrompt.trim() || !voicePreviewText.trim()))
             }
-          }}
-        >
-          <section
-            className="voice-create-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="voice-create-title"
-          >
-            <header>
-              <h2 id="voice-create-title">新建音色</h2>
-              <button
-                type="button"
-                title="关闭"
-                aria-label="关闭"
-                disabled={voiceCreating}
-                onClick={() => setVoiceDialogOpen(false)}
-              >
-                <X size={16} />
-              </button>
-            </header>
+            onClick={() => void createCloudVoice()}>
+            {voiceCreating ? t('正在创建') : t('创建音色')}
+          </Button>,
+        ]}
+      >
             {supportsVoiceDesign && (
-              <div className="voice-create-mode" role="tablist">
-                <button
-                  type="button"
-                  className={voiceCreationMode === 'clone' ? 'active' : ''}
-                  onClick={() => {
-                    setVoiceCreationMode('clone')
-                    setVoiceDialogError('')
-                  }}
-                >
-                  声音复刻
-                </button>
-                <button
-                  type="button"
-                  className={voiceCreationMode === 'design' ? 'active' : ''}
-                  onClick={() => {
-                    setVoiceCreationMode('design')
-                    setVoiceDialogError('')
-                  }}
-                >
-                  声音设计
-                </button>
-              </div>
+              <Tabs
+                size="small"
+                activeKey={voiceCreationMode}
+                onChange={(key) => {
+                  setVoiceCreationMode(key as 'clone' | 'design')
+                  setVoiceDialogError('')
+                }}
+                items={[
+                  { key: 'clone', label: t('声音复刻') },
+                  { key: 'design', label: t('声音设计') },
+                ]}
+              />
             )}
             <div className="voice-create-fields">
               <label>
-                <span>名称</span>
-                <input
+                <span>{t("名称")}</span>
+                <Input size="small"
                   value={voicePrefix}
                   maxLength={10}
                   placeholder="myvoice"
@@ -3929,32 +3912,31 @@ export function ModelWorkspaceView({
                 />
               </label>
               <label>
-                <span>语言</span>
-                <select
+                <span>{t("语言")}</span>
+                <Select
+                  size="small"
+                  aria-label={t('语言')}
                   value={voiceLanguage}
-                  onChange={(event) => {
-                    setVoiceLanguage(event.target.value)
+                  onChange={(value) => {
+                    setVoiceLanguage(value)
                     setVoiceDialogError('')
                   }}
-                >
-                  <option value="zh">中文</option>
-                  <option value="en">English</option>
-                  <option value="ja">日本語</option>
-                  <option value="ko">한국어</option>
-                  <option value="fr">Français</option>
-                  <option value="de">Deutsch</option>
-                </select>
+                  options={[
+                    ['zh', t('中文')], ['en', 'English'], ['ja', '日本語'],
+                    ['ko', '한국어'], ['fr', 'Français'], ['de', 'Deutsch'],
+                  ].map(([value, label]) => ({ value, label }))}
+                />
               </label>
               {voiceCreationMode === 'clone' ? (
                 <div className="voice-create-audio">
                   <div>
                     <FileAudio size={16} />
                     <span>
-                      <strong>参考音频</strong>
+                      <strong>{t("参考音频")}</strong>
                       <small>
                         {recordingTarget === 'tts-reference'
-                          ? '正在录制'
-                          : ttsReferenceClip?.name ?? '建议 10-20 秒清晰人声'}
+                          ? t("正在录制")
+                          : ttsReferenceClip?.name ?? t("建议 10-20 秒清晰人声")}
                       </small>
                     </span>
                   </div>
@@ -3962,7 +3944,7 @@ export function ModelWorkspaceView({
                     <RecordingWaveform
                       active
                       stream={recordingStreamRef.current}
-                      label="参考音频录制中"
+                      label={t("参考音频录制中")}
                     />
                   )}
                   {ttsReferenceClip?.url &&
@@ -3973,16 +3955,15 @@ export function ModelWorkspaceView({
                       />
                     )}
                   <div className="voice-create-audio-actions">
-                    <button
-                      type="button"
+                    <Button size="small"
+                      type="text"
                       disabled={voiceCreating || recording}
                       onClick={() => ttsReferenceInputRef.current?.click()}
                     >
                       <Upload size={15} />
-                      上传
-                    </button>
-                    <button
-                      type="button"
+                      {t("上传")}</Button>
+                    <Button size="small"
+                      type="text"
                       disabled={voiceCreating}
                       onClick={() =>
                         recordingTarget === 'tts-reference'
@@ -3995,29 +3976,29 @@ export function ModelWorkspaceView({
                       ) : (
                         <Mic size={15} />
                       )}
-                      {recordingTarget === 'tts-reference' ? '停止' : '录制'}
-                    </button>
+                      {recordingTarget === 'tts-reference' ? t("停止") : t("录制")}
+                    </Button>
                   </div>
                 </div>
               ) : (
                 <>
                   <label className="wide">
-                    <span>声音描述</span>
-                    <textarea
+                    <span>{t("声音描述")}</span>
+                    <Input.TextArea
                       value={voicePrompt}
                       maxLength={500}
                       rows={3}
-                      placeholder="例如：沉稳的中年男性播音员，音色低沉，吐字清晰"
+                      placeholder={t("例如：沉稳的中年男性播音员，音色低沉，吐字清晰")}
                       onChange={(event) => {
                         setVoicePrompt(event.target.value)
                         setVoiceDialogError('')
                       }}
                     />
-                    <small>{voicePrompt.trim().length}/500 · 至少 10 个字</small>
+                    <small>{voicePrompt.trim().length}{t("/500 · 至少 10 个字")}</small>
                   </label>
                   <label className="wide">
-                    <span>试听文本</span>
-                    <input
+                    <span>{t("试听文本")}</span>
+                    <Input size="small"
                       value={voicePreviewText}
                       maxLength={200}
                       onChange={(event) => {
@@ -4029,56 +4010,44 @@ export function ModelWorkspaceView({
                 </>
               )}
               {voiceDialogError && (
-                <p className="voice-create-error" role="alert">
-                  {voiceDialogError}
-                </p>
+                <Alert className="voice-create-error" type="error" showIcon title={voiceDialogError} />
               )}
             </div>
-            <footer>
-              <button
-                className="secondary-action"
-                type="button"
-                disabled={voiceCreating}
-                onClick={() => setVoiceDialogOpen(false)}
-              >
-                取消
-              </button>
-              <button
-                className="primary-action"
-                type="button"
-                disabled={
-                  voiceCreating ||
-                  !voicePrefix ||
-                  (voiceCreationMode === 'clone' &&
-                    !ttsReferenceClip?.transcriptionAudioUrl) ||
-                  (voiceCreationMode === 'design' &&
-                    (!voicePrompt.trim() || !voicePreviewText.trim()))
-                }
-                onClick={() => void createCloudVoice()}
-              >
-                {voiceCreating && <LoaderCircle className="model-spin" size={15} />}
-                {voiceCreating ? '正在创建' : '创建音色'}
-              </button>
-            </footer>
-          </section>
-        </div>
-      )}
+      </Modal>
 
       <aside className="model-result-detail">
         {selectedRun && (
-          <>
           <div
             className="result-detail-resize-handle"
             role="separator"
-            aria-label="调整详情宽度"
+            aria-label={t('调整详情宽度')}
             aria-orientation="vertical"
             onPointerDown={beginDetailResize}
           />
+        )}
+        <Drawer
+          rootClassName="model-details-drawer"
+          title={t('结果详情')}
+          open={Boolean(selectedRun)}
+          onClose={() => setSelectedRunId(null)}
+          placement="right"
+          getContainer={false}
+          mask={false}
+          push={false}
+          size="100%"
+          zIndex={100}
+          focusable={{ trap: false }}
+          styles={{
+            root: { position: 'absolute' },
+            body: { padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' },
+          }}
+        >
+        {selectedRun && (
+          <>
           {detailLoading && (
             <div className="result-detail-loading">
               <LoaderCircle className="model-spin" size={18} />
-              正在读取结果
-            </div>
+              {t("正在读取结果")}</div>
           )}
 
           {execution && (
@@ -4160,29 +4129,30 @@ export function ModelWorkspaceView({
                       />
                       <dl className="detail-output-meta">
                         <div>
-                          <dt>文件</dt>
+                          <dt>{t("文件")}</dt>
                           <dd>{execution.output.fileName}</dd>
                         </div>
                         <div>
-                          <dt>时长</dt>
+                          <dt>{t("时长")}</dt>
                           <dd>
                             {formatTime(execution.output.duration, true)}
                           </dd>
                         </div>
                         <div>
-                          <dt>采样率</dt>
+                          <dt>{t("采样率")}</dt>
                           <dd>{execution.output.sampleRate / 1000} kHz</dd>
                         </div>
                         <div>
-                          <dt>大小</dt>
+                          <dt>{t("大小")}</dt>
                           <dd>
                             {formatFileSize(execution.output.sizeBytes)}
                           </dd>
                         </div>
                       </dl>
-                      <button
-                        className="primary-action full-width"
-                        type="button"
+                      <Button size="small"
+                        className="model-primary-action full-width"
+                        block
+                        type="primary"
                         onClick={() =>
                           void downloadAudioResult(
                             execution.output as
@@ -4192,8 +4162,7 @@ export function ModelWorkspaceView({
                         }
                       >
                         <Download size={15} />
-                        导出音频
-                      </button>
+                        {t("导出音频")}</Button>
                     </div>
                   )}
 
@@ -4201,10 +4170,9 @@ export function ModelWorkspaceView({
                     <div className="detail-timed-output">
                       <div className="transcript-result-summary">
                         <strong>
-                          {execution.output.segments.length} 个语音片段
-                        </strong>
+                          {execution.output.segments.length} {t("个语音片段")}</strong>
                         <span>
-                          语音{' '}
+                          {t("语音")}{' '}
                           {formatTime(
                             execution.output.speechSeconds,
                             true,
@@ -4213,9 +4181,9 @@ export function ModelWorkspaceView({
                       </div>
                       <div className="transcript-result-segments vad-segment-list">
                         {execution.output.segments.map((segment, index) => (
-                          <button
+                          <Button size="small"
                             className="vad-segment-row"
-                            type="button"
+                            type="text"
                             key={segment.id}
                             onClick={() => {
                               setVadPreviewTime(segment.start)
@@ -4227,7 +4195,7 @@ export function ModelWorkspaceView({
                               {formatTime(segment.end, true)}
                             </time>
                             <small>{formatTime(segment.duration, true)}</small>
-                          </button>
+                          </Button>
                         ))}
                       </div>
                     </div>
@@ -4246,7 +4214,7 @@ export function ModelWorkspaceView({
                       <div className="detail-transcript-output">
                         <div className="transcript-result-summary">
                           <strong>
-                            {execution.output.segments.length} 个文本段 ·{' '}
+                            {execution.output.segments.length} {t("个文本段 ·")}{' '}
                             {execution.output.segments.reduce(
                               (count, segment) =>
                                 count +
@@ -4255,12 +4223,9 @@ export function ModelWorkspaceView({
                                 ).length,
                               0,
                             )}{' '}
-                            个字词时间戳
-                          </strong>
+                            {t("个字词时间戳")}</strong>
                           <span>
-                            {execution.output.language.toUpperCase()} ·
-                            点击字词播放
-                          </span>
+                            {execution.output.language.toUpperCase()} {t("· 点击字词播放")}</span>
                         </div>
                         <div
                           ref={transcriptResultRef}
@@ -4277,7 +4242,7 @@ export function ModelWorkspaceView({
                                     {formatTime(segment.start, true)}–
                                     {formatTime(segment.end, true)}
                                   </time>
-                                  <small>文本段 {segmentIndex + 1}</small>
+                                  <small>{t("文本段")}{segmentIndex + 1}</small>
                                 </div>
                                 {segment.tokens.some((token) =>
                                   token.text.trim(),
@@ -4293,7 +4258,7 @@ export function ModelWorkspaceView({
                                         true,
                                       )}–${formatTime(token.end, true)}`
                                       return (
-                                        <button
+                                        <Button size="small"
                                           aria-label={`${accessibleText}，${tokenTime}`}
                                           className={
                                             activeAsrTokenKey === tokenKey
@@ -4303,7 +4268,7 @@ export function ModelWorkspaceView({
                                           data-token-key={tokenKey}
                                           data-time={tokenTime}
                                           key={tokenKey}
-                                          type="button"
+                                          type="text"
                                           onClick={() => {
                                             setVadPreviewTime(token.start)
                                             setAsrPlaybackTime(token.start)
@@ -4316,14 +4281,14 @@ export function ModelWorkspaceView({
                                           }}
                                         >
                                           {text}
-                                        </button>
+                                        </Button>
                                       )
                                     })}
                                   </div>
                                 ) : (
-                                  <button
+                                  <Button size="small"
                                     className="transcript-segment-button"
-                                    type="button"
+                                    type="text"
                                     onClick={() => {
                                       setVadPreviewTime(segment.start)
                                       setAsrPlayRange({
@@ -4335,7 +4300,7 @@ export function ModelWorkspaceView({
                                     }}
                                   >
                                     <p>{segment.text}</p>
-                                  </button>
+                                  </Button>
                                 )}
                               </article>
                             ),
@@ -4357,11 +4322,11 @@ export function ModelWorkspaceView({
                   {(dependencyLoading || dependencyExecutions.length > 0) && (
                     <section className="detail-dependency-results">
                       <header>
-                        <strong>辅助结果</strong>
+                        <strong>{t("辅助结果")}</strong>
                         <span>
                           {dependencyLoading
-                            ? '读取中'
-                            : `${dependencyExecutions.length} 个`}
+                            ? t("读取中")
+                            : t("{0} 个", [dependencyExecutions.length])}
                         </span>
                       </header>
                       {dependencyExecutions.map((dependency) => (
@@ -4378,7 +4343,7 @@ export function ModelWorkspaceView({
 
               <section className="model-detail-card detail-runtime-card">
                 <header>
-                  <strong>运行信息</strong>
+                  <strong>{t("运行信息")}</strong>
                   <span>RUNTIME</span>
                 </header>
                 <div className="detail-card-body">
@@ -4405,12 +4370,13 @@ export function ModelWorkspaceView({
                   selectedRun.error,
                   plugin.apiAliases,
                 ) ||
-                  '任务完成后，这里会显示波形、文字和运行参数。'}
+                  t("任务完成后，这里会显示波形、文字和运行参数。")}
               </p>
             </div>
           )}
           </>
         )}
+        </Drawer>
       </aside>
     </main>
   )

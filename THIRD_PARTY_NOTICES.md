@@ -10,6 +10,8 @@ Primary runtime and UI components include:
 | --- | --- | --- |
 | Tauri | Apache-2.0 / MIT | https://github.com/tauri-apps/tauri |
 | React / React DOM | MIT | https://github.com/facebook/react |
+| Ant Design | MIT | https://github.com/ant-design/ant-design |
+| Ant Design Icons | MIT | https://github.com/ant-design/ant-design-icons |
 | Vite | MIT | https://github.com/vitejs/vite |
 | wavesurfer.js | BSD-3-Clause | https://github.com/katspaugh/wavesurfer.js |
 | React Flow | MIT | https://github.com/xyflow/xyflow |
@@ -24,6 +26,12 @@ Primary runtime and UI components include:
 Exact JavaScript and Rust dependency versions are recorded in
 `package-lock.json` and `src-tauri/Cargo.lock`. Distributed dependencies retain
 their accompanying license files and notices.
+
+## Bundled UI Licenses
+
+The application build emits `dist/THIRD_PARTY_LICENSES.txt`. The Python Agent
+UI build emits `toolkits/ui.LICENSE.txt`; this file accompanies the bundled
+React and Ant Design runtime in Python and desktop distributions.
 
 ## Models
 

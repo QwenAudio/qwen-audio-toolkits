@@ -7,7 +7,8 @@ import {
   type DragEvent as ReactDragEvent,
   type ReactNode,
 } from 'react'
-import { Upload } from 'lucide-react'
+import { Upload } from 'antd'
+import { Upload as UploadIcon } from 'lucide-react'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import {
   isTauriRuntime,
@@ -37,17 +38,6 @@ function hasFilePayload(dataTransfer: DataTransfer | null): boolean {
       normalized.includes('file')
     )
   })
-}
-
-function firstDataTransferFile(dataTransfer: DataTransfer | null): File | null {
-  if (!dataTransfer) return null
-  if (dataTransfer.files[0]) return dataTransfer.files[0]
-  for (const item of Array.from(dataTransfer.items)) {
-    if (item.kind !== 'file') continue
-    const file = item.getAsFile()
-    if (file) return file
-  }
-  return null
 }
 
 export function AudioFileDropZone({
@@ -203,17 +193,34 @@ export function AudioFileDropZone({
       onDrop={(event) => {
         event.preventDefault()
         markDropSettled()
-        if (disabled) return
-        const file = firstDataTransferFile(event.dataTransfer)
-        if (!file) return
-        deliverFile(file)
+        // Dragger handles normal browser drops; preserve item-only payloads
+        // from WebKit, which may not populate DataTransfer.files.
+        if (disabled || event.dataTransfer.files.length > 0) return
+        const file = Array.from(event.dataTransfer.items)
+          .find((item) => item.kind === 'file')?.getAsFile()
+        if (file) deliverFile(file)
+        // Tauri's native path-based drop listener remains independent.
       }}
       onDragEnd={resetDragging}
     >
-      {children}
+      <Upload.Dragger
+        disabled={disabled}
+        accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.webm"
+        multiple={false}
+        maxCount={1}
+        showUploadList={false}
+        openFileDialogOnClick={false}
+        beforeUpload={(file) => {
+          deliverFile(file)
+          return false
+        }}
+        onDrop={markDropSettled}
+      >
+        {children}
+      </Upload.Dragger>
       {dragging && (
         <div className="audio-file-drop-overlay" aria-hidden="true">
-          <Upload size={18} />
+          <UploadIcon size={18} />
           <strong>{t("松开即可上传音频")}</strong>
         </div>
       )}

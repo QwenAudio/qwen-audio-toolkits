@@ -7,7 +7,7 @@ const listeners = new Set<() => void>()
 const english: Readonly<Record<string, string>> = en
 
 export function normalizeLocale(value: unknown): Locale {
-  return value === 'en' ? 'en' : 'zh-CN'
+  return typeof value === 'string' && /^en(?:[-_][a-z0-9]+)*$/i.test(value.trim()) ? 'en' : 'zh-CN'
 }
 
 function readLocale(): Locale {
@@ -26,6 +26,11 @@ function applyLocale(next: Locale) {
   if (locale === next) return
   locale = next
   listeners.forEach(listener => listener())
+}
+
+/** Synchronize hosted UI without overwriting its standalone preference. */
+export function setSessionLocale(next: unknown) {
+  applyLocale(normalizeLocale(next))
 }
 
 export function setLocale(next: Locale) {
@@ -56,6 +61,10 @@ export function translate(source: string, values: readonly unknown[] = [], langu
   )
 }
 export const t = translate
+
+export function formatUiTime(timestamp: number): string {
+  return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(timestamp))
+}
 
 if (typeof window !== 'undefined') {
   applyLocale(locale)

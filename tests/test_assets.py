@@ -13,7 +13,7 @@ class PackagedInterfaceTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            for name, mime in [('', 'text/html'), ('ui.js', 'text/javascript'), ('ui-content.js', 'text/javascript'), ('ui.css', 'text/css')]:
+            for name, mime in [('', 'text/html'), ('ui.js', 'text/javascript'), ('ui-content.js', 'text/javascript'), ('ui-streaming.js', 'text/javascript'), ('ui.css', 'text/css'), ('ui.LICENSE.txt', 'text/plain')]:
                 with urllib.request.urlopen(url + name) as response:
                     self.assertTrue(response.headers['Content-Type'].startswith(mime))
                     self.assertGreater(len(response.read()), 50)
@@ -23,6 +23,11 @@ class PackagedInterfaceTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 404)
             with urllib.request.urlopen(url) as response:
                 self.assertIn("script-src 'self'", response.headers['Content-Security-Policy'])
+                self.assertNotRegex(response.read().decode(), r'<script\b[^>]*\bsrc=["\']https?://')
+            with urllib.request.urlopen(url + 'ui.LICENSE.txt') as response:
+                licenses = response.read()
+                self.assertIn(b'antd@', licenses)
+                self.assertIn(b'react@', licenses)
         finally:
             server.shutdown(); server.server_close(); thread.join()
 
