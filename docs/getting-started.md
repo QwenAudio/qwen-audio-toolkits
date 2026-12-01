@@ -54,9 +54,25 @@ npm run desktop:build
 
 Signed updater artifacts are created separately by the GitHub release workflow.
 
+## Start from a task
+
+The **任务首页 / Home** offers transcription, synthesis, meeting notes, dubbing,
+podcasts, and video tasks. Each card shows whether its model or Agent is ready.
+Choose a model or install the suggested Agent when prompted. Installed models
+appear under **我的工具 / My tools**; **最近运行 / Recent runs** opens a specific
+run in its model workspace when that model remains available.
+
+![Task homepage in a clean browser preview](assets/qwenaudio-toolkits-overview.png)
+
+This screenshot uses a clean browser preview without personal models or history.
+Native recording, installation, and inference require the desktop app. Change the
+interface language under **设置 / Settings → 通用 / General**; changing language
+preserves current input and playback. Model names and parameter values retain
+their original identifiers.
+
 ## Install and run a local model
 
-1. Open **更多 / More**, enable **Extension Workbench**, then choose **模型商店 / Model Store**.
+1. Open **模型商店 / Model Store** directly from the sidebar.
 2. Select **离线 / Offline** and choose a model.
 3. Select a precision variant when available, then install it.
 4. Return to the model in the left sidebar.
@@ -116,7 +132,7 @@ npm run lint
 npm run build
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo test --manifest-path src-tauri/Cargo.toml
-node scripts/workflow-smoke.mjs
+npm test
 ```
 
 `npm run models:smoke` requires a running desktop app and locally installed

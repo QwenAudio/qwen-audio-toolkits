@@ -15,7 +15,11 @@ The first public preview targets Apple Silicon Macs running macOS 14.2 or
 later. Model weights and runtime packages are downloaded on demand, so they are
 not bundled into the application installer.
 
-![QwenAudio Toolkits](docs/assets/qwenaudio-toolkits-overview.png)
+![Task homepage in a clean browser preview](docs/assets/qwenaudio-toolkits-overview.png)
+
+The task homepage shows model and Agent readiness, with shortcuts to installed
+tools and recent runs. The screenshot uses a clean browser preview; native audio
+and model execution require the desktop app.
 
 ## What it supports
 

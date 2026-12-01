@@ -23,6 +23,10 @@ The React frontend lives in `src/`:
 
 - `App.tsx` owns the desktop shell, model navigation, settings, and global run
   state.
+- `views/HomeView.tsx` shows task presets, model/Agent readiness, and recent runs.
+- `components/UiProvider.tsx` supplies shared Ant Design themes and locales.
+- `agent-ui/` contains the shared Python Agent renderer; Vite bundles its offline
+  assets and dependency licenses into `toolkits/` for SDK and desktop distribution.
 - `views/ModelWorkspaceView.tsx` renders the conversation and capability-aware
   input controls.
 - `views/AgentCatalogView.tsx` renders Agent entries from the ModelScope resource catalog and their local installation state.
