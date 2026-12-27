@@ -62,6 +62,55 @@ class StreamingTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_cancel_does_not_publish_a_late_final_result(self):
+        from toolkits.streaming import StreamSession
+
+        ready = threading.Event()
+        release = threading.Event()
+
+        def recognize(stream):
+            stream.emit("partial")
+            ready.set()
+            release.wait(5)
+            return "final"
+
+        session = StreamSession(tk.Interface(recognize, tk.StreamingAudio(), tk.Text()))
+        try:
+            self.assertTrue(ready.wait(5))
+            session.cancel()
+        finally:
+            release.set()
+            session.worker.join(5)
+        result = session.snapshot()
+        self.assertEqual(result["state"], "cancelled")
+        self.assertEqual(result["outputs"], ["partial"])
+        self.assertEqual(result["version"], 1)
+
+    def test_cancel_while_encoding_suppresses_the_pending_snapshot(self):
+        from toolkits.streaming import StreamSession
+
+        started = threading.Event()
+        release = threading.Event()
+
+        def encode(value):
+            started.set()
+            release.wait(5)
+            return [value]
+
+        ui = tk.Interface(lambda stream: stream.emit("interim"), tk.StreamingAudio(), tk.Text())
+        with patch.object(ui, "encode_outputs", side_effect=encode):
+            session = StreamSession(ui)
+            try:
+                self.assertTrue(started.wait(5))
+                session.cancel()
+            finally:
+                release.set()
+                session.worker.join(5)
+        result = session.snapshot()
+        self.assertEqual(result["state"], "cancelled")
+        self.assertIsNone(result["outputs"])
+        self.assertEqual(result["version"], 0)
+
     def test_callback_failure_surfaces(self):
         def fail(stream):
             raise ValueError("test error")
