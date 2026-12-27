@@ -50,6 +50,9 @@ class StreamSession:
     def emit(self, result):
         encoded = self.ui.encode_outputs(result)
         with self.lock:
+            # Encoding can finish after the client has cancelled the stream.
+            if self.audio.cancelled.is_set():
+                return
             self.outputs = encoded
             self.version += 1
 
@@ -60,7 +63,7 @@ class StreamSession:
             arg = {"main": self.audio, "additional": []} if self.ui.grouped else self.audio
             result = self.ui.fn(arg)
             if result is not None:
-                self.emit(result)
+                self.audio.emit(result)
             with self.lock:
                 self.state = "cancelled" if self.audio.cancelled.is_set() else "completed"
         except Exception as error:
@@ -99,8 +102,9 @@ class StreamSession:
             self.audio.ended.set()
 
     def cancel(self):
-        self.audio.cancelled.set()
-        self.audio.ended.set()
+        with self.lock:
+            self.audio.cancelled.set()
+            self.audio.ended.set()
 
 
 class StreamManager:

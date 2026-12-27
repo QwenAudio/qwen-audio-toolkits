@@ -14,6 +14,8 @@ All notable user-facing changes are documented here. The project follows
 
 ### Fixed
 
+- Cancelled Python audio streams keep their last published snapshot when a
+  callback or output encoder finishes after cancellation.
 - CI now uses the supported macOS 26 runner because GitHub rejects the macOS 14
   runner configuration. Getting-started and Agent UI documentation now describe
   current navigation and persistence, with an updated task-home screenshot.
