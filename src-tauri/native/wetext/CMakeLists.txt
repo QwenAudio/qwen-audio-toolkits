@@ -55,6 +55,10 @@ target_include_directories(kaldifst_core PUBLIC
   ${openfst_SOURCE_DIR}/src/include
 )
 target_link_libraries(kaldifst_core PUBLIC fst)
+if(WIN32)
+  # Keep Windows macros from expanding numeric_limits<T>::max() in OpenFst headers.
+  target_compile_definitions(kaldifst_core PUBLIC NOMINMAX)
+endif()
 
 add_library(wetext_bridge STATIC bridge.cc)
 target_compile_features(wetext_bridge PUBLIC cxx_std_17)
