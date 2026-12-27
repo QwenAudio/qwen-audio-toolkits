@@ -14,6 +14,9 @@ All notable user-facing changes are documented here. The project follows
 
 ### Fixed
 
+- Finishing a Python SDK audio stream now delivers the last queued chunk even
+  when it arrives just after a read times out.
+
 - CI now uses the supported macOS 26 runner because GitHub rejects the macOS 14
   runner configuration. Getting-started and Agent UI documentation now describe
   current navigation and persistence, with an updated task-home screenshot.

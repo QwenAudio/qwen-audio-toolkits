@@ -23,6 +23,35 @@ class StreamingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             tk.Interface(lambda x: x, tk.Text(), component)
 
+    def test_finish_after_an_empty_read_drains_the_last_chunk(self):
+        import queue
+        from unittest.mock import patch
+        from toolkits.streaming import AudioStream
+
+        audio = AudioStream(lambda result: None)
+        original_get = audio._queue.get
+
+        def get(**kwargs):
+            if not audio.ended.is_set():
+                # Model the producer finishing after get timed out but before
+                # the consumer handles the empty result.
+                audio._queue.put_nowait(b"last")
+                audio.ended.set()
+                raise queue.Empty
+            return original_get(**kwargs)
+
+        with patch.object(audio._queue, "get", side_effect=get):
+            self.assertEqual(list(audio), [b"last"])
+
+    def test_cancellation_does_not_drain_remaining_chunks(self):
+        from toolkits.streaming import AudioStream
+
+        audio = AudioStream(lambda result: None)
+        audio._queue.put_nowait(b"last")
+        audio.cancelled.set()
+        audio.ended.set()
+        self.assertEqual(list(audio), [])
+
     def test_live_output_before_finish_and_ordering(self):
         def recognize(stream):
             count = 0
