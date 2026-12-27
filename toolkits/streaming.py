@@ -24,10 +24,12 @@ class AudioStream:
 
     def __iter__(self):
         while not self.cancelled.is_set():
+            # Only an empty read that started after finish proves the queue is drained.
+            ended = self.ended.is_set()
             try:
-                yield self._queue.get(timeout=0.2)
+                yield self._queue.get(timeout=0 if ended else 0.2)
             except queue.Empty:
-                if self.ended.is_set():
+                if ended:
                     return
 
 

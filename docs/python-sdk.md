@@ -169,6 +169,7 @@ are not part of this interface yet.
 `tk.StreamingAudio("实时音频")` 复用音频输入样式，支持麦克风和电脑音频。
 当前限定一个主输入，无附加参数；普通文件输入继续使用 `tk.Audio`。
 回调收到 `tk.AudioStream`，迭代得到 16 kHz 单声道、小端 PCM16 字节片段。
+正常结束输入时，迭代器会先交付队列中已接收的音频片段，再结束迭代。
 调用 `stream.emit(result)` 更新当前回复，返回最终结果结束这一轮。
 每次 emit 的结果与 Interface 的 outputs 对应，是完整快照而非追加片段。
 使用分组输入时，通过 `request["main"]` 访问流。
